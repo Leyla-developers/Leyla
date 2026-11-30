@@ -1,7 +1,7 @@
 from contextlib import suppress
 
-import disnake
-from disnake.ext import commands
+import discord
+from discord.ext import commands
 
 
 class Voices(commands.Cog):
@@ -16,7 +16,7 @@ class Voices(commands.Cog):
         else:
             data = await self.bot.config.DB.voice.find_one({"_id": member.guild.id})
             permissions = {
-                member: disnake.PermissionOverwrite(
+                member: discord.PermissionOverwrite(
                     connect=True,
                     mute_members=True,
                     move_members=True,
@@ -46,5 +46,5 @@ class Voices(commands.Cog):
                 await voice_channel.delete()
 
 
-def setup(bot):
-    bot.add_cog(Voices(bot))
+async def setup(bot):
+    await bot.add_cog(Voices(bot))

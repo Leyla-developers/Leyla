@@ -1,6 +1,6 @@
 import random
 
-from disnake.ext import commands
+from discord.ext import commands
 from Tools.custom_string import welcome_function
 
 
@@ -40,6 +40,6 @@ class Welcome(commands.Cog):
                 await member.guild.get_channel(data['goodbye_channel']).send(message)
 
 
-def setup(bot):
-    bot.add_cog(Welcome(bot))
+async def setup(bot):
+    await bot.add_cog(Welcome(bot))
     

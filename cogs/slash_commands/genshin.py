@@ -2,15 +2,22 @@ import random
 import json
 from typing import Literal
 
-import disnake
+import discord
 import genshin
-from disnake.ext import commands
+from discord import app_commands
+from discord.ext import commands
 from Tools.exceptions import CustomError
+from Tools.interactions import send
 
 
 class Genshin(commands.Cog, name="гейщит", description="Команды, для того, чтобы получить информацию о каком-либо игроке."):
 
     COG_EMOJI = "<:WAAAAAAAAA:918940472674758706>"
+
+    genshin_impact = app_commands.Group(name="genshin", description="Информация про что-либо из игры Genshin Impact!")
+
+    def __init__(self, bot):
+        self.bot = bot
 
     async def get_cookie(self, bot):
         return await bot.config.DB.genshin_cookie.find_one({"_id": 598387707311554570}) # до этого было по-другому, но потом мне стало лень всё менять, поэтому оставил, как есть
@@ -21,14 +28,10 @@ class Genshin(commands.Cog, name="гейщит", description="Команды, д
         client = genshin.Client(cookie, bot)
         return await client.get_genshin_user(uid)
 
-    @commands.slash_command(name="genshin", description="Информация про что-либо из игры Genshin Impact!")
-    async def genshin_impact(self, inter):
-        ...
-
-    @genshin_impact.sub_command(name='player', description="Информация о игроке")
-    async def genshin_player(self, inter, uid: int):
+    @genshin_impact.command(name='player', description="Информация о игроке")
+    async def genshin_player(self, inter: discord.Interaction, uid: int):
         try:
-            user = await self.genshin_client(uid, inter.bot)
+            user = await self.genshin_client(uid, inter.client)
             fields = [
                 {"name": "Достижения", "value": user.stats.achievements},
                 {"name": "Дней активности", "value": user.stats.days_active},
@@ -39,14 +42,14 @@ class Genshin(commands.Cog, name="гейщит", description="Команды, д
                 {"name": "Точки", "value": f'Разблокировано точек телепортации: **{user.stats.unlocked_waypoints}**\nРазблокировани подземелий: **{user.stats.unlocked_domains}**'}
             ]
 
-            embed = await inter.bot.embeds.simple(
+            embed = await inter.client.embeds.simple(
                 title=f"Информация об игроке {uid}",
                 description=' | '.join([f'{i.name} - **{str(i.raw_explored).removesuffix(str(i.raw_explored)[-1])}%**' for i in user.explorations]))
 
             for i in fields:
                 embed.add_field(name=i.get('name'), value=i.get('value'), inline=True)
 
-            await inter.send(embed=embed)
+            await send(inter, embed=embed)
 
         except genshin.errors.AccountNotFound:
             raise CustomError("Аккаунт не найден")
@@ -55,8 +58,8 @@ class Genshin(commands.Cog, name="гейщит", description="Команды, д
         except genshin.errors.InvalidCookies:
             raise CustomError("Произошла ошибка при поиске. Попробуйте снова.")
 
-    @genshin_impact.sub_command(name="teapot", description="Получение информации о чайнике безмятежности игрока")
-    async def genshin_player_teapot(self, inter, uid: int):
+    @genshin_impact.command(name="teapot", description="Получение информации о чайнике безмятежности игрока")
+    async def genshin_player_teapot(self, inter: discord.Interaction, uid: int):
         try:
             user = await self.genshin_client(uid)
 
@@ -67,7 +70,7 @@ class Genshin(commands.Cog, name="гейщит", description="Команды, д
                     {'name': 'Предметов декора', 'value': user.teapot.items}
                 ]
 
-                embed = await inter.bot.embeds.simple(
+                embed = await inter.client.embeds.simple(
                     title=f'Информация о чайнике безмятежности {uid}',
                     description=', '.join(list(map(lambda x: x.name, user.teapot.realms)))
                 )
@@ -75,7 +78,7 @@ class Genshin(commands.Cog, name="гейщит", description="Команды, д
                 for i in fields:
                     embed.add_field(name=i.get('name'), value=i.get('value'), inline=True)
 
-                await inter.send(embed=embed)
+                await send(inter, embed=embed)
             else:
                 raise CustomError("Чайника, пока что, нет.")
 
@@ -87,5 +90,5 @@ class Genshin(commands.Cog, name="гейщит", description="Команды, д
             raise CustomError("Произошла ошибка при поиске. Попробуйте снова.")
 
 
-def setup(bot):
-    bot.add_cog(Genshin(bot))
+async def setup(bot):
+    await bot.add_cog(Genshin(bot))

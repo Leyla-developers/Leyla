@@ -6,15 +6,16 @@ import random
 from datetime import datetime
 from contextlib import suppress
 
-import disnake
+import discord
 import psutil
-from disnake.ext import commands
+from discord.ext import commands
 
 from core.classes.another_embeds import Field, Footer
 from Tools.update_changer import updated_username
+from Tools.interactions import send
 
 
-class ProfileMenu(disnake.ui.Select):
+class ProfileMenu(discord.ui.Select):
     def __init__(self, user):
         self.user = user
         super().__init__(
@@ -23,28 +24,28 @@ class ProfileMenu(disnake.ui.Select):
             min_values=1,
             max_values=1,
             options=[
-                disnake.SelectOption(label='Мужской'),
-                disnake.SelectOption(label='Женский')
+                discord.SelectOption(label='Мужской'),
+                discord.SelectOption(label='Женский')
             ]
         )
 
-    async def callback(self, inter):
+    async def callback(self, inter: discord.Interaction):
         ru_to_eng = {
             'Мужской': "male",
             'Женский': "female"
         }
 
-        db = inter.bot.config.DB.gender
+        db = inter.client.config.DB.gender
         
-        if self.user.id == inter.author.id:
-            if await db.count_documents({"_id": inter.author.id}) > 0:
-                await db.update_one({"_id": inter.author.id}, {"$set": {"gender": ru_to_eng[self.values[0]]}})
+        if self.user.id == inter.user.id:
+            if await db.count_documents({"_id": inter.user.id}) > 0:
+                await db.update_one({"_id": inter.user.id}, {"$set": {"gender": ru_to_eng[self.values[0]]}})
             else:
-                await db.insert_one({"_id": inter.author.id, "gender": ru_to_eng[self.values[0]]})
+                await db.insert_one({"_id": inter.user.id, "gender": ru_to_eng[self.values[0]]})
 
-            await inter.send('Пол был указан.', ephemeral=True)
+            await send(inter, 'Пол был указан.', ephemeral=True)
         else:
-            await inter.send('Не пытайтесь поменять пол другим', ephemeral=True)
+            await send(inter, 'Не пытайтесь поменять пол другим', ephemeral=True)
 
 
 class MessageUtilities(commands.Cog, name='утилиты', description="Всякие ненужные, а может быть, и, вспомогательные команды"): # type: ignore
@@ -94,7 +95,7 @@ class MessageUtilities(commands.Cog, name='утилиты', description="Вся�
         )
         other_info = (
             f"Мой ID: **{ctx.me.id}**",
-            f"Количество слэш команд: **{len(self.bot.global_slash_commands)}**",
+            f"Количество слэш команд: **{len(self.bot.tree.get_commands())}**",
             f"Количество обычных команд: **{len([i for i in self.bot.commands if not i.name == 'jishaku' and not i.name == 'justify'])}**",
             f"Задержка: **{round(self.bot.latency*1000, 2)}ms**",
             f"RAM: **{psutil.virtual_memory().percent}%**",
@@ -116,14 +117,14 @@ class MessageUtilities(commands.Cog, name='утилиты', description="Вся�
         await ctx.reply(embed=embed)
 
     @commands.command(name="profile", description="Информация о вас во мне, как бы странно это не звучало", usage="profile <Пользователь>")
-    async def message_utilities_profile(self, ctx, _user: disnake.User = None):
+    async def message_utilities_profile(self, ctx, _user: discord.User = None):
         user = _user if _user else await self.message_reference_author(ctx, ctx.message.reference.message_id if ctx.message.reference else ctx.message.id)
 
         if ctx.author.id == user.id:
-            view = disnake.ui.View()
+            view = discord.ui.View()
 
-            view.add_item(disnake.ui.Button(label='Указать биографию', style=disnake.ButtonStyle.blurple, custom_id='bio_btn'))
-            view.add_item(disnake.ui.Button(label='Указать возраст', style=disnake.ButtonStyle.blurple, custom_id='age_btn'))
+            view.add_item(discord.ui.Button(label='Указать биографию', style=discord.ButtonStyle.blurple, custom_id='bio_btn'))
+            view.add_item(discord.ui.Button(label='Указать возраст', style=discord.ButtonStyle.blurple, custom_id='age_btn'))
             view.add_item(ProfileMenu(user=user))
 
         warns_count = await self.bot.config.DB.warns.count_documents({"member": user.id})
@@ -216,40 +217,45 @@ class MessageUtilities(commands.Cog, name='утилиты', description="Вся�
         
 
     @commands.Cog.listener()
-    async def on_button_click(self, inter):
+    async def on_interaction(self, inter: discord.Interaction):
+        # В discord.py нет события on_button_click — ловим нажатия кнопок через on_interaction
+        if inter.type is not discord.InteractionType.component:
+            return
+
+        custom_id = (inter.data or {}).get('custom_id')
         bio_and_age = lambda x: self.bot.config.DB.get_collection(x)
 
-        if inter.component.custom_id == 'bio_btn':
-            await inter.send('Напишите в чат вашу замечательную биографию! У вас есть 10 минут')
+        if custom_id == 'bio_btn':
+            await send(inter, 'Напишите в чат вашу замечательную биографию! У вас есть 10 минут')
 
             with suppress(asyncio.TimeoutError):
-                msg = await self.bot.wait_for('message', check=lambda x: x.author.id == inter.author.id and x.channel.id == inter.channel.id, timeout=600)
+                msg = await self.bot.wait_for('message', check=lambda x: x.author.id == inter.user.id and x.channel.id == inter.channel.id, timeout=600)
 
                 if len(msg.content) > 2048:
-                    await inter.send('Слишком длинная биография, попробуй меньше **2048** символов!')
+                    await send(inter, 'Слишком длинная биография, попробуй меньше **2048** символов!')
                 else:
-                    if await bio_and_age('bio').count_documents({"guild": inter.guild.id, "member": inter.author.id}) == 0:
-                        await self.bot.config.DB.bio.insert_one({"guild": inter.guild.id, "member": inter.author.id, "bio": msg.content})
+                    if await bio_and_age('bio').count_documents({"guild": inter.guild.id, "member": inter.user.id}) == 0:
+                        await self.bot.config.DB.bio.insert_one({"guild": inter.guild.id, "member": inter.user.id, "bio": msg.content})
                     else:
-                        await self.bot.config.DB.bio.update_one({"guild": inter.guild.id, "member": inter.author.id}, {"$set": {"bio": msg.content}})
+                        await self.bot.config.DB.bio.update_one({"guild": inter.guild.id, "member": inter.user.id}, {"$set": {"bio": msg.content}})
 
                     await msg.add_reaction('✅')
 
-        if inter.component.custom_id == 'age_btn':
-            await inter.send('Введите в чат Ваш возраст. У вас минута')
+        if custom_id == 'age_btn':
+            await send(inter, 'Введите в чат Ваш возраст. У вас минута')
 
             with suppress((ValueError, asyncio.TimeoutError)):
-                age_msg = await self.bot.wait_for('message', check=lambda x: x.author.id == inter.author.id and isinstance(int(x.content), int), timeout=60)
+                age_msg = await self.bot.wait_for('message', check=lambda x: x.author.id == inter.user.id and isinstance(int(x.content), int), timeout=60)
                 
                 if int(age_msg.content) < 13:
-                    await inter.send('В смысле ты младше 13? Что ты тут делаешь?')
+                    await send(inter, 'В смысле ты младше 13? Что ты тут делаешь?')
                 elif int(age_msg.content) >= 120:
-                    await inter.send('Тиво-тиво? Сколько-сколько лет?')
+                    await send(inter, 'Тиво-тиво? Сколько-сколько лет?')
                 else:
-                    if await bio_and_age('age').count_documents({"_id": inter.author.id}) == 0:
-                        await self.bot.config.DB.age.insert_one({"_id": inter.author.id, "age": age_msg.content})
+                    if await bio_and_age('age').count_documents({"_id": inter.user.id}) == 0:
+                        await self.bot.config.DB.age.insert_one({"_id": inter.user.id, "age": age_msg.content})
                     else:
-                        await self.bot.config.DB.age.update_one({"_id": inter.author.id}, {"$set": {"age": age_msg.content}})
+                        await self.bot.config.DB.age.update_one({"_id": inter.user.id}, {"$set": {"age": age_msg.content}})
                         
                     await age_msg.add_reaction('✅')
         
@@ -275,5 +281,5 @@ class MessageUtilities(commands.Cog, name='утилиты', description="Вся�
         await message.add_reaction('👎')
 
 
-def setup(bot):
-    bot.add_cog(MessageUtilities(bot))
+async def setup(bot):
+    await bot.add_cog(MessageUtilities(bot))

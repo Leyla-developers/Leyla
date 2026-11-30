@@ -1,19 +1,21 @@
 from io import BytesIO
 from asyncio import sleep
-from typing import List, NewType
+from typing import List, NewType, Optional
 from dataclasses import dataclass
 from abc import ABC, abstractmethod
 from contextlib import suppress
 
-import disnake
+import discord
 import pymongo
-from disnake.ext import commands
+from discord import app_commands
+from discord.ext import commands
 from motor.motor_asyncio import AsyncIOMotorCursor
 
 from Tools.exceptions import CustomError
 from Tools.images import user_rank_card
 from Tools.custom_string import level_string
 from Tools.paginator import Paginator
+from Tools.interactions import send
 
 
 
@@ -68,7 +70,7 @@ class RanksCog(commands.Cog, name="уровни", description="Ну, уровн�
         for role_id in roles:
             await ranks_class.get_role_by_member_data(guild, member, lvl, role_id)
 
-    async def formula(self, member: disnake.Member):
+    async def formula(self, member: discord.Member):
         data = dict(await self.bot.config.DB.levels.find_one({"guild": member.guild.id, "member": member.id}))
         need_xp = 5*(data['lvl']**2)+50*data['lvl']+100
 
@@ -98,7 +100,7 @@ class RanksCog(commands.Cog, name="уровни", description="Ну, уровн�
             ])
         )
 
-    def format_leaderboard_data(self, interaction: disnake.ApplicationCommandInteraction, data: List) -> List[str]:
+    def format_leaderboard_data(self, interaction: discord.Interaction, data: List) -> List[str]:
         level_data = []
         guild_id = interaction.guild_id
         
@@ -111,7 +113,7 @@ class RanksCog(commands.Cog, name="уровни", description="Ну, уровн�
 
         return level_data
 
-    async def create_leaderboard_pages(self, data: List[str]) -> List[disnake.Embed]:
+    async def create_leaderboard_pages(self, data: List[str]) -> List[discord.Embed]:
         embeds = []
         page_count = len(data) // 10
         for page_i in range(page_count):
@@ -123,7 +125,7 @@ class RanksCog(commands.Cog, name="уровни", description="Ну, уровн�
 
 
     @commands.Cog.listener()
-    async def on_message(self, message: disnake.Message):
+    async def on_message(self, message: discord.Message):
         ignore_data = await self.bot.config.DB.levels.find_one({"_id": message.guild.id})
 
         if await self.bot.config.DB.levels.count_documents({"_id": message.guild.id}) == 0:
@@ -160,8 +162,10 @@ class RanksCog(commands.Cog, name="уровни", description="Ну, уровн�
                     kostil_ebani = await self.bot.config.DB.levels.find_one({"guild": message.guild.id, "member": message.author.id})
                     await self.bot.config.DB.levels.update_one({"guild": message.guild.id, "member": message.author.id}, {"$set": {"xp": kostil_ebani['xp']+__import__('random').randint(15, 25)}})
 
-    @commands.slash_command(description="Узнать свой (или пользователя) опыт/уровень")
-    async def rank(self, inter, member: disnake.Member = commands.Param(lambda inter: inter.author)):
+    @app_commands.command(description="Узнать свой (или пользователя) опыт/уровень")
+    async def rank(self, inter: discord.Interaction, member: Optional[discord.Member] = None):
+        member = member or inter.user
+
         if member.bot:
             raise CustomError("Боты не имеют этой привелегии :(")
         elif not await self.bot.config.DB.levels.find_one({"guild": inter.guild.id, "member": member.id}):
@@ -177,20 +181,20 @@ class RanksCog(commands.Cog, name="уровни", description="Ну, уровн�
                 5*(data['lvl']**2)+50*data['lvl']+100, 
                 (data['xp'] / (5*(data['lvl']**2)+50*data['lvl']+100)) * 100
             ).save('user_card.png')
-            await inter.send(file=disnake.File(BytesIO(open('user_card.png', 'rb').read()), 'user_card.png'), ephemeral=True)
+            await send(inter, file=discord.File(BytesIO(open('user_card.png', 'rb').read()), 'user_card.png'), ephemeral=True)
 
-    @commands.slash_command(description="Список лидеров по уровню.")
-    async def leaderboard(self, inter: disnake.ApplicationCommandInteraction):
+    @app_commands.command(description="Список лидеров по уровню.")
+    async def leaderboard(self, inter: discord.Interaction):
         if not await self.cog_check(inter):
             raise CustomError("Система уровней не включена здесь!")
 
         iterable_data = [i async for i in self.get_leaderboard_data(guild_id=inter.guild_id, limit=100)]
         level_data = self.format_leaderboard_data(interaction=inter, data=iterable_data)
         embeds = await self.create_leaderboard_pages(data=level_data)
-        view = Paginator(pages=embeds, author=inter.author)
+        view = Paginator(pages=embeds, author=inter.user)
 
-        await inter.send(embed=embeds[0], view=view)
+        await send(inter, embed=embeds[0], view=view)
 
 
-def setup(bot):
-    bot.add_cog(RanksCog(bot))
+async def setup(bot):
+    await bot.add_cog(RanksCog(bot))

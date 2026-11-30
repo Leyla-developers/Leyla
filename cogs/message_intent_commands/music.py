@@ -5,18 +5,19 @@ import asyncio
 from datetime import timedelta
 from contextlib import suppress
 
-import disnake
+import discord
 import lavalink
 import humanize
-from disnake import SelectOption
-from disnake.ext import commands
+from discord import SelectOption
+from discord.ext import commands
 
 from Tools.exceptions import CustomError
+from Tools.interactions import send
 
 url_rx = re.compile(r'https?://(?:www\.)?.+')
 
-class LavalinkVoiceClient(disnake.VoiceClient):
-    def __init__(self, client: disnake.Client, channel: disnake.abc.Connectable):
+class LavalinkVoiceClient(discord.VoiceProtocol):
+    def __init__(self, client: discord.Client, channel: discord.abc.Connectable):
         self.client = client
         self.channel = channel
 
@@ -55,7 +56,7 @@ class LavalinkVoiceClient(disnake.VoiceClient):
         self_deaf: bool = False,
         self_mute: bool = False
     ) -> None:
-        self.lavalink.player_manager.create(guild_id=self.channel.guild.id)
+        self.lavalink.player_manager.create(self.channel.guild.id)
         await self.channel.guild.change_voice_state(channel=self.channel, self_mute=self_mute, self_deaf=self_deaf)
 
     async def disconnect(self, *, force: bool = False) -> None:
@@ -70,16 +71,16 @@ class LavalinkVoiceClient(disnake.VoiceClient):
         self.cleanup()
 
 
-class MusicButtons(disnake.ui.View):
+class MusicButtons(discord.ui.View):
 
     def __init__(self, player, dj):
         super().__init__()
         self.player = player
         self.dj = dj
 
-    @disnake.ui.button(emoji="⏸️")
-    async def music_pause(self, button, inter):
-        embed = await inter.bot.embeds.simple(title='Плеер', fields=[{"name": "Действие", "value": "Пауза"}])
+    @discord.ui.button(emoji="⏸️")
+    async def music_pause(self, inter: discord.Interaction, button: discord.ui.Button):
+        embed = await inter.client.embeds.simple(title='Плеер', fields=[{"name": "Действие", "value": "Пауза"}])
         if self.player.paused:
             embed.description = "Пауза была убрана. Приятного прослушивания!"
             await self.player.set_pause(False)
@@ -87,28 +88,29 @@ class MusicButtons(disnake.ui.View):
             embed.description = "Плеер поставлен на паузу. Я подожду("
             await self.player.set_pause(True)
 
-        await inter.send(embed=embed, ephemeral=True)
+        await send(inter, embed=embed, ephemeral=True)
 
-    @disnake.ui.button(emoji="⏹️")
-    async def music_stop(self, button, inter):
-        embed = await inter.bot.embeds.simple(title='Плеер', fields=[{"name": "Действие", "value": "Стоп"}])
+    @discord.ui.button(emoji="⏹️")
+    async def music_stop(self, inter: discord.Interaction, button: discord.ui.Button):
+        embed = await inter.client.embeds.simple(title='Плеер', fields=[{"name": "Действие", "value": "Стоп"}])
 
         if self.player.is_playing:
-            vc = LavalinkVoiceClient(inter, inter.me.voice.channel)
             self.player.queue.clear()
             await self.player.stop()
-            await vc.disconnect(force=True)
+
+            if inter.guild.voice_client:
+                await inter.guild.voice_client.disconnect(force=True)
             embed.description = "Плеер остановлен!"
         else:
             embed.description = "Плеер и так не играет сейчас"
 
-        await inter.send(embed=embed, ephemeral=True)
+        await send(inter, embed=embed, ephemeral=True)
 
-    @disnake.ui.button(emoji="🔁")
-    async def music_repeat(self, button, inter):
-        embed = await inter.bot.embeds.simple(title='Плеер', fields=[{"name": "Действие", "value": "Повтор"}])
+    @discord.ui.button(emoji="🔁")
+    async def music_repeat(self, inter: discord.Interaction, button: discord.ui.Button):
+        embed = await inter.client.embeds.simple(title='Плеер', fields=[{"name": "Действие", "value": "Повтор"}])
 
-        if inter.author.id == self.dj.id:
+        if inter.user.id == self.dj.id:
             if not self.player.repeat:
                 self.player.set_repeat(True)
                 embed.description = "Плеер поставлен на повтор :3"
@@ -116,21 +118,21 @@ class MusicButtons(disnake.ui.View):
                 self.player.set_pause(False)
                 embed.description = "Плеер убран с повтора!"
 
-            await inter.send(embed=embed, ephemeral=True)
+            await send(inter, embed=embed, ephemeral=True)
         else:
-            await inter.send('Не вы заказывали музыку!', ephemeral=True)
+            await send(inter, 'Не вы заказывали музыку!', ephemeral=True)
 
-    @disnake.ui.button(emoji='🔊')
-    async def music_volume(self, button, inter):
-        embed = await inter.bot.embeds.simple(title='Плеер', fields=[{"name": "Действие", "value": "Изменение звука"}])
-        view = ForDropdownCallbackViews(inter.author, inter)
+    @discord.ui.button(emoji='🔊')
+    async def music_volume(self, inter: discord.Interaction, button: discord.ui.Button):
+        embed = await inter.client.embeds.simple(title='Плеер', fields=[{"name": "Действие", "value": "Изменение звука"}])
+        view = ForDropdownCallbackViews(inter.user, inter.client)
         embed.description = "Выберите то, какой уровень звука вы хотите указать :р."
 
-        await inter.send(embed=embed, view=view, ephemeral=True)
+        await send(inter, embed=embed, view=view, ephemeral=True)
 
-    @disnake.ui.button(emoji="🔀")
-    async def music_shuffle(self, button, inter):
-        embed = await inter.bot.embeds.simple(title='Плеер',
+    @discord.ui.button(emoji="🔀")
+    async def music_shuffle(self, inter: discord.Interaction, button: discord.ui.Button):
+        embed = await inter.client.embeds.simple(title='Плеер',
                                              fields=[{"name": "Действие", "value": "Перемешка плейлиста"}])
         if len(self.player.queue) <= 1:
             embed.description = "Слишком мало песен в плейлисте."
@@ -141,19 +143,19 @@ class MusicButtons(disnake.ui.View):
                 self.player.set_shuffle(True)
                 embed.description = "Плейлист перемешан!"
 
-        await inter.send(embed=embed, ephemeral=True)
+        await send(inter, embed=embed, ephemeral=True)
 
-    @disnake.ui.button(emoji="➡️")
-    async def music_skip(self, button, inter):
-        embed = await inter.bot.embeds.simple(
+    @discord.ui.button(emoji="➡️")
+    async def music_skip(self, inter: discord.Interaction, button: discord.ui.Button):
+        embed = await inter.client.embeds.simple(
             title='Плеер',
             description="Трек пропущен!",
             fields=[{"name": "Действие", "value": "Пропуск трека"}]
         )
         await self.player.skip()
-        await inter.send(embed=embed, ephemeral=True)
+        await send(inter, embed=embed, ephemeral=True)
 
-class Dropdown(disnake.ui.Select):
+class Dropdown(discord.ui.Select):
     def __init__(self, query, bot, dj, select_options):
         self.dj = dj
         self.bot = bot
@@ -168,16 +170,16 @@ class Dropdown(disnake.ui.Select):
             custom_id="music_dropdown",
         )
 
-    async def callback(self, inter):
+    async def callback(self, inter: discord.Interaction):
         await inter.response.defer()
 
-        if inter.author.id == self.dj.id:
+        if inter.user.id == self.dj.id:
             player = self.bot.lavalink.player_manager.get(inter.guild.id)
             results = await player.node.get_tracks(self.query)
             track = [i for i in results['tracks'] if
                      self.values[0] == "{author} - {title}".format(author=i['info']['author'],
                                                                    title=i['info']['title'])][0]
-            player.add(requester=inter.author.id, track=track)
+            player.add(requester=inter.user.id, track=track)
 
             # green = ':green_square:'
             # black = ':black_large_square:'
@@ -191,15 +193,15 @@ class Dropdown(disnake.ui.Select):
                 thumbnail=f'https://i.ytimg.com/vi/{track["info"]["identifier"]}/maxresdefault.jpg'
             )
 
-            await inter.edit_original_message(embed=embed, view=MusicButtons(player, inter.author))
+            await inter.edit_original_response(embed=embed, view=MusicButtons(player, inter.user))
 
             if not player.is_playing:
                 await player.play()
         else:
-            await inter.send('Не вы заказывали музыку!', ephemeral=True)
+            await send(inter, 'Не вы заказывали музыку!', ephemeral=True)
 
 
-class VolumeDropdown(disnake.ui.Select):
+class VolumeDropdown(discord.ui.Select):
     def __init__(self, dj, bot):
         self.bot = bot
         self.dj = dj
@@ -217,10 +219,10 @@ class VolumeDropdown(disnake.ui.Select):
             custom_id="music_volume_dropdown"
         )
 
-    async def callback(self, inter):
+    async def callback(self, inter: discord.Interaction):
         await inter.response.defer()
 
-        if inter.author.id == self.dj.id:
+        if inter.user.id == self.dj.id:
             player = self.bot.lavalink.player_manager.get(inter.guild.id)
 
             match self.values[0].lower():
@@ -231,20 +233,20 @@ class VolumeDropdown(disnake.ui.Select):
                 case 'высоко':
                     await player.set_volume(600)
 
-            await inter.send(f'Громкость установлена на уровне **{self.values[0].title()}**', ephemeral=True)
+            await send(inter, f'Громкость установлена на уровне **{self.values[0].title()}**', ephemeral=True)
         else:
-            await inter.send('Не вы заказывали музыку!', ephemeral=True)
+            await send(inter, 'Не вы заказывали музыку!', ephemeral=True)
 
 
-class Views(disnake.ui.View):
+class Views(discord.ui.View):
 
     def __init__(self, query, bot, dj, options):
         super().__init__()
         self.add_item(Dropdown(query, bot, dj, options))
-        self.add_item(disnake.ui.Button(label='Я передумал(-а)', custom_id='off', style=disnake.ButtonStyle.red))
+        self.add_item(discord.ui.Button(label='Я передумал(-а)', custom_id='off', style=discord.ButtonStyle.red))
 
 
-class ForDropdownCallbackViews(disnake.ui.View):
+class ForDropdownCallbackViews(discord.ui.View):
 
     def __init__(self, dj, bot):
         super().__init__()
@@ -269,7 +271,7 @@ class Music(commands.Cog, name="музыка", description="Всякие ком�
             )
             lavalink.add_event_hook(self.track_hook)
 
-    def cog_unload(self):
+    async def cog_unload(self):
         self.bot.lavalink._event_hooks.clear()
 
     async def cog_before_invoke(self, ctx):
@@ -281,7 +283,7 @@ class Music(commands.Cog, name="музыка", description="Всякие ком�
         return guild_check
 
     async def ensure_voice(self, ctx):
-        player = self.bot.lavalink.player_manager.create(ctx.guild.id, endpoint=str(ctx.guild.region))
+        player = self.bot.lavalink.player_manager.create(ctx.guild.id)
         should_connect = ctx.command.name in ('play',)
 
         if not ctx.author.voice or not ctx.author.voice.channel:
@@ -369,10 +371,19 @@ class Music(commands.Cog, name="музыка", description="Всякие ком�
                 message = await ctx.send(view=components)
 
                 try:
-                    await self.bot.wait_for('button_click', check=lambda x: x.component.custom_id == 'off', timeout=25)
+                    # В discord.py нет события button_click — ждём нажатие кнопки через событие interaction
+                    off_inter = await self.bot.wait_for(
+                        'interaction',
+                        check=lambda x: x.type is discord.InteractionType.component and (x.data or {}).get('custom_id') == 'off' and x.message is not None and x.message.id == message.id,
+                        timeout=25
+                    )
+
+                    if not off_inter.response.is_done():
+                        await off_inter.response.defer()
+
                     if not player.is_playing:
                         await ctx.voice_client.disconnect(force=True)
-                    await message.edit(f'{ctx.author.mention} отказался(-ась) включать трек', view=None)
+                    await message.edit(content=f'{ctx.author.mention} отказался(-ась) включать трек', view=None)
                 except asyncio.TimeoutError:
                     with suppress(AttributeError):
                         if not player.is_playing:
@@ -415,5 +426,5 @@ class Music(commands.Cog, name="музыка", description="Всякие ком�
         await ctx.reply(embed=embed)
         
 
-def setup(bot):
-    bot.add_cog(Music(bot))
+async def setup(bot):
+    await bot.add_cog(Music(bot))

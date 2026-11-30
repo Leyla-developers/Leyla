@@ -1,8 +1,13 @@
 from datetime import datetime
+from typing import Optional
 
-import disnake
-from disnake.ext import commands
+import discord
+from discord import app_commands
+from discord.ext import commands
 from Tools.exceptions import CustomError
+from Tools.interactions import send
+
+OWNER_ROLE_ID = 918557563241500674
 
 
 class Owner(commands.Cog, description="Люблю ебаться в задницу"):
@@ -11,69 +16,76 @@ class Owner(commands.Cog, description="Люблю ебаться в задниц
 
     hidden = True
 
-    @commands.slash_command(guild_ids=[864367089102749726])
-    @commands.has_role(918557563241500674)
-    async def owner(self, inter):
-        ...
+    owner = app_commands.Group(name='owner', description="Команды разработчиков", guild_ids=[864367089102749726])
 
-    @owner.sub_command(name='give-badge')
-    async def owner_give_badge(self, inter, user: disnake.User, badge):
-        if await inter.bot.config.DB.badges.count_documents({"_id": user.id}) == 0:
-            await inter.bot.config.DB.badges.insert_one({"_id": user.id, "badges": [str(badge)]})
+    def __init__(self, bot):
+        self.bot = bot
+
+    async def interaction_check(self, inter: discord.Interaction) -> bool:
+        # Аналог @commands.has_role(...) на всей группе /owner
+        if not isinstance(inter.user, discord.Member) or inter.user.get_role(OWNER_ROLE_ID) is None:
+            raise app_commands.MissingRole(OWNER_ROLE_ID)
+
+        return True
+
+    @owner.command(name='give-badge')
+    async def owner_give_badge(self, inter: discord.Interaction, user: discord.User, badge: str):
+        if await inter.client.config.DB.badges.count_documents({"_id": user.id}) == 0:
+            await inter.client.config.DB.badges.insert_one({"_id": user.id, "badges": [str(badge)]})
         else:
-            await inter.bot.config.DB.badges.update_one({"_id": user.id}, {"$push": {"badges": str(badge)}})
+            await inter.client.config.DB.badges.update_one({"_id": user.id}, {"$push": {"badges": str(badge)}})
 
-        await inter.send(f'Значок {badge} был выдан **{user.name}**! Интересно, за что?')
+        await send(inter, f'Значок {badge} был выдан **{user.name}**! Интересно, за что?')
 
-    @owner.sub_command(name='link')
-    async def link(self, ctx, link: str = None):
+    @owner.command(name='link')
+    async def link(self, inter: discord.Interaction, link: Optional[str] = None):
         try:
-            await ctx.bot.config.OLD_DB.links.insert_one({"id": "bad", "link": link})
+            await inter.client.config.OLD_DB.links.insert_one({"id": "bad", "link": link})
         except:
             raise CustomError('Ссылка уже есть в базе.')
 
-        await ctx.send('Ссылка была добавлена.')
+        await send(inter, 'Ссылка была добавлена.')
 
-    @owner.sub_command(name='unlink')
-    async def unlink(self, ctx, link: str = None):
-        await ctx.bot.config.OLD_DB.links.delete_one({"id": "bad", "link": link})
-        await ctx.send('Ссылка была удалена.')
+    @owner.command(name='unlink')
+    async def unlink(self, inter: discord.Interaction, link: Optional[str] = None):
+        await inter.client.config.OLD_DB.links.delete_one({"id": "bad", "link": link})
+        await send(inter, 'Ссылка была удалена.')
 
-    @owner.sub_command(name="jail")
-    async def jail(self, inter, user: disnake.User):
-        if await inter.bot.config.OLD_DB.jail.count_documents({"_id": user.id}) == 0:
-            await inter.bot.config.OLD_DB.jail.insert_one({"_id": user.id})
-            await inter.send(f'Эта бяка занесена в чёрный список! (**{await inter.bot.config.OLD_DB.jail.count_documents({})}**)')
+    @owner.command(name="jail")
+    async def jail(self, inter: discord.Interaction, user: discord.User):
+        if await inter.client.config.OLD_DB.jail.count_documents({"_id": user.id}) == 0:
+            await inter.client.config.OLD_DB.jail.insert_one({"_id": user.id})
+            await send(inter, f'Эта бяка занесена в чёрный список! (**{await inter.client.config.OLD_DB.jail.count_documents({})}**)')
         else:
-            await inter.send('Эта бяка и так в чёрном списке! (>~<)')
+            await send(inter, 'Эта бяка и так в чёрном списке! (>~<)')
 
-    @owner.sub_command(name="unjail")
-    async def unjail(self, inter, user: disnake.User):
-        if await inter.bot.config.OLD_DB.jail.count_documents({"_id": user.id}) != 0:
-            await inter.bot.config.OLD_DB.jail.delete_one({"_id": user.id})
-            await inter.send(f'Эта пуфыстя больше не в чёрном списке! (^-^) (**{await inter.bot.config.OLD_DB.jail.count_documents({})}**)')
+    @owner.command(name="unjail")
+    async def unjail(self, inter: discord.Interaction, user: discord.User):
+        if await inter.client.config.OLD_DB.jail.count_documents({"_id": user.id}) != 0:
+            await inter.client.config.OLD_DB.jail.delete_one({"_id": user.id})
+            await send(inter, f'Эта пуфыстя больше не в чёрном списке! (^-^) (**{await inter.client.config.OLD_DB.jail.count_documents({})}**)')
         else:
-            await inter.send(f'Эта бяка не в чёрном списке!')
+            await send(inter, f'Эта бяка не в чёрном списке!')
 
-    @owner.sub_command(name="forced-divorce")
-    async def force_divorce(self, inter, user: disnake.User):
-        marry_data = await inter.bot.config.DB.marry.find_one({'$or': [{'_id': user.id}, {'mate': user.id}]})
+    @owner.command(name="forced-divorce")
+    async def force_divorce(self, inter: discord.Interaction, user: discord.User):
+        marry_data = await inter.client.config.DB.marry.find_one({'$or': [{'_id': user.id}, {'mate': user.id}]})
         if not marry_data:
             raise CustomError('У пользователя нет второй половинки.')
 
-        user = await inter.bot.fetch_user(marry_data['_id'] if marry_data['_id'] != inter.author.id else marry_data['mate'])
+        user = await inter.client.fetch_user(marry_data['_id'] if marry_data['_id'] != inter.user.id else marry_data['mate'])
 
-        if not await inter.bot.config.DB.marry.count_documents({'$or': [{'_id': user.id}, {'mate': user.id}]}):
+        if not await inter.client.config.DB.marry.count_documents({'$or': [{'_id': user.id}, {'mate': user.id}]}):
             raise CustomError('Эти пользователи не женаты.')
 
-        await inter.bot.config.DB.marry.delete_one(marry_data)
-        await inter.send('Брак принудительно расторгнут.')
-    
-    @owner.sub_command(name="forced-marry")
-    async def force_marry(self, inter, first_user: disnake.User, second_user: disnake.User):
-        await inter.bot.config.DB.marries.insert_one({"_id": first_user.id, "mate": second_user.id, "time": datetime.now()})
-        await inter.send('Пользователь принудительно пожени.. на.. бл*ть, как это писать')
+        await inter.client.config.DB.marry.delete_one(marry_data)
+        await send(inter, 'Брак принудительно расторгнут.')
+
+    @owner.command(name="forced-marry")
+    async def force_marry(self, inter: discord.Interaction, first_user: discord.User, second_user: discord.User):
+        await inter.client.config.DB.marries.insert_one({"_id": first_user.id, "mate": second_user.id, "time": datetime.now()})
+        await send(inter, 'Пользователь принудительно пожени.. на.. бл*ть, как это писать')
 
 
-def setup(bot):
-    bot.add_cog(Owner(bot))
+async def setup(bot):
+    await bot.add_cog(Owner(bot))

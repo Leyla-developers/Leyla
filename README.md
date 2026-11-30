@@ -25,4 +25,4 @@ ___
 
 > Language: [`Python 3.10.4`](https://python.org)
 
-> Library: [`Disnake`](https://pypi.org/project/disnake/)
+> Library: [`discord.py`](https://pypi.org/project/discord.py/)

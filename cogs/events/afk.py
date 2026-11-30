@@ -1,5 +1,5 @@
-import disnake
-from disnake.ext import commands
+import discord
+from discord.ext import commands
 
 
 class Afk(commands.Cog):
@@ -31,5 +31,5 @@ class Afk(commands.Cog):
                         f'Ну, вообще-то, эт{"а" if len(members) == 1 else "и"} {"милашка" if len(members) == 1 else "милашки"} в AFK. Не думаю, что {"его(её)" if len(members) == 1 else "их"} стоит тревожить. ({"".join(members)})')
 
 
-def setup(bot):
-    bot.add_cog(Afk(bot))
+async def setup(bot):
+    await bot.add_cog(Afk(bot))

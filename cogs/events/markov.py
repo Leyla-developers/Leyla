@@ -1,6 +1,6 @@
 import random
 
-from disnake.ext import commands
+from discord.ext import commands
 
 
 class Markov(commands.Cog):
@@ -44,5 +44,5 @@ class Markov(commands.Cog):
             await self.bot.get_channel(data['channel']).send(' '.join(chain))
 
 
-def setup(bot):
-    bot.add_cog(Markov(bot))
+async def setup(bot):
+    await bot.add_cog(Markov(bot))

@@ -2,8 +2,8 @@ from typing import Union
 from datetime import datetime, timedelta
 from random import choice, randint
 
-import disnake
-from disnake.ext import commands
+import discord
+from discord.ext import commands
 from Tools.exceptions import CustomError
 
 
@@ -73,7 +73,7 @@ class Economy(commands.Cog, name="экономика", description="Типа э�
         await ctx.reply(embed=embed)
 
     @commands.command(name="balance", aliases=['bal'], description="Вывод баланса пользователя", usage="balance [Пользователь]")
-    async def economy_balance(self, ctx, user: disnake.User = None):
+    async def economy_balance(self, ctx, user: discord.User = None):
         user = user if user else ctx.author 
         db = self.bot.config.DB.economic
         embed = await self.bot.embeds.simple(title=f'Баланс {user.name}')
@@ -127,7 +127,7 @@ class Economy(commands.Cog, name="экономика", description="Типа э�
                 await ctx.reply(f"Деньги были положены на Ваш личный счёт!")
 
     @commands.command(name="rob", description="Ограбить другого участника. Ай-ай-ай, нельзя так! Напишу в полицию! Наверное.")
-    async def economy_rob(self, ctx, member: disnake.Member):
+    async def economy_rob(self, ctx, member: discord.Member):
         db = self.bot.config.DB.economic
 
         if await db.count_documents({"guild": ctx.guild.id, "member": member.id}) == 0:
@@ -172,7 +172,7 @@ class Economy(commands.Cog, name="экономика", description="Типа э�
 
     @commands.command(name='add-product', description='Добавление товара в магазинчик', usage="add-product <Название товара> <Цена>")
     @commands.has_permissions(manage_guild=True)
-    async def economy_add_product(self, ctx, product: disnake.Role, price: int):
+    async def economy_add_product(self, ctx, product: discord.Role, price: int):
         db = self.bot.config.DB.economic
         if await db.count_documents({"shop_guild": ctx.guild.id, "product": {'name:': product.id, 'price': price}}) == 0:
             await db.insert_one({"shop_guild": ctx.guild.id, "product": {'name': product.id, 'price': price, "num": }})
@@ -181,10 +181,10 @@ class Economy(commands.Cog, name="экономика", description="Типа э�
             raise CustomError("Такой товар уже есть в магазине")
 
     commands.command(name="buy", description="Купить какой-то предмет, да", usage="buy <Название товара>")
-    async def economy_buy(self, ctx, product: Union[str, disnake.Role]):
+    async def economy_buy(self, ctx, product: Union[str, discord.Role]):
         db = self.bot.config.DB.economic"""
 
 
 
-def setup(bot):
-    bot.add_cog(Economy(bot))
+async def setup(bot):
+    await bot.add_cog(Economy(bot))

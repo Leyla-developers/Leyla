@@ -1,7 +1,7 @@
-import disnake
+import discord
 import easy_pil as pil
 
-from update_changer import updated_username
+from Tools.update_changer import updated_username
 
 
 def user_rank_card(member, lvl, xp, need_xp, percentage: int = 0):
@@ -18,7 +18,7 @@ def user_rank_card(member, lvl, xp, need_xp, percentage: int = 0):
     return back
 
 
-def ship_image(percentage, first_user: disnake.User, second_user: disnake.User):
+def ship_image(percentage, first_user: discord.User, second_user: discord.User):
     back = pil.Editor('data/assets/images/ship_back.jpg')
     heart = pil.Editor(f'data/assets/images/{"heart" if percentage > 30 else "broken_heart"}.png').resize((225, 225))
     font = pil.Font(path='data/assets/fonts/ubuntu.ttf', size=80)

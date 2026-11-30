@@ -1,5 +1,5 @@
-import disnake
-from disnake.ext import commands
+import discord
+from discord.ext import commands
 
 
 class TriggerEvent(commands.Cog):
@@ -21,5 +21,5 @@ class TriggerEvent(commands.Cog):
         await message.channel.send(data['response'])
 
 
-def setup(bot):
-    bot.add_cog(TriggerEvent(bot))
+async def setup(bot):
+    await bot.add_cog(TriggerEvent(bot))

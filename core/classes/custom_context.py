@@ -1,5 +1,5 @@
-from disnake.errors import Forbidden
-from disnake.ext.commands import Context
+from discord.errors import Forbidden
+from discord.ext.commands import Context
 
 
 class LeylaContext(Context):

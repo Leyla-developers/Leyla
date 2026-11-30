@@ -1,6 +1,7 @@
 import re
+from datetime import timedelta
 
-from disnake.ext import commands
+from discord.ext import commands
 
 
 class AntiInvite(commands.Cog):
@@ -42,7 +43,7 @@ class AntiInvite(commands.Cog):
                     case 'ban':
                         await message.author.ban(reason="Отправление приглашения [AUTOMOD]")
                     case 'timeout':
-                        await message.author.timeout(duration=dict(await self.bot.config.DB.invites.find_one({"_id": message.guild.id}))['action']['duration'])
+                        await message.author.timeout(timedelta(seconds=dict(await self.bot.config.DB.invites.find_one({"_id": message.guild.id}))['action']['duration']))
                     case 'kick':
                         await message.author.kick(reason="Отправление приглашения [AUTOMOD]")
                     case 'warn':
@@ -51,5 +52,5 @@ class AntiInvite(commands.Cog):
             await message.delete()
 
 
-def setup(bot):
-    bot.add_cog(AntiInvite(bot))
+async def setup(bot):
+    await bot.add_cog(AntiInvite(bot))

@@ -2,7 +2,7 @@ import asyncio
 import random
 from contextlib import suppress
 
-from disnake import Webhook
+from discord import Webhook
 from aiohttp import ClientSession
 
 

@@ -1,5 +1,5 @@
-import disnake
-from disnake.ext import commands
+import discord
+from discord.ext import commands
 
 from Tools.update_changer import updated_username
 
@@ -26,7 +26,7 @@ class Logs(commands.Cog):
                     fields=[{"name": "Никнейм пользователя", "value": updated_username(member), "inline": True}],
                     footer={"text": f"Дата регистрации: {member.created_at.strftime('%Y.%m.%d %H:%M:%S')}", "icon_url": member.guild.icon.url if member.guild.icon else self.bot.user.avatar.url},
                     thumbnail=member.display_avatar.url,
-                    color=disnake.Colour.red()
+                    color=discord.Colour.red()
                 )
             )
 
@@ -38,7 +38,7 @@ class Logs(commands.Cog):
                     title="Кто-то ушёл отседова...(",
                     fields=[{"name": "Никнейм пользователя", "value": updated_username(member), "inline": True}],
                     footer={"text": f"Дата регистрации: {member.created_at.strftime('%Y.%m.%d %H:%M:%S')}", "icon_url": member.guild.icon.url if member.guild.icon else self.bot.user.avatar.url},                    thumbnail=member.display_avatar.url,
-                    color=disnake.Colour.red()
+                    color=discord.Colour.red()
                 )
             )
 
@@ -54,7 +54,7 @@ class Logs(commands.Cog):
                 fields=[{"name": "Автор сообщения", "value": f"{message.author.mention} [{message.author.name}]"}],
                 url=message.channel.jump_url,
                 thumbnail=message.author.display_avatar.url,
-                color=disnake.Colour.red()
+                color=discord.Colour.red()
             )
 
             if message.attachments:
@@ -76,8 +76,8 @@ class Logs(commands.Cog):
                     fields=[{"name": "Автор сообщения", "value": f"{after.author.mention} [{str(after.author)}]"}],
                     url=after.jump_url,
                     thumbnail=after.author.display_avatar.url,
-                    color=disnake.Colour.dark_orange(),
-                    image=after.attachments[0].proxy_url if bool(after.attachments) else disnake.embeds.EmptyEmbed
+                    color=discord.Colour.dark_orange(),
+                    image=after.attachments[0].proxy_url if bool(after.attachments) else None
                 )
             )
 
@@ -143,7 +143,7 @@ class Logs(commands.Cog):
                     description=f"Канал: **{channel.mention}**",
                     footer={"text": f"Дата создания: {channel.created_at.strftime('%Y.%m.%d %H:%M:%S')}", "icon_url": channel.guild.icon.url if channel.guild.icon else self.bot.user.avatar.url},
                     thumbnail=channel.guild.icon.url if channel.guild.icon else self.bot.user.avatar.url,
-                    color=disnake.Colour.red()
+                    color=discord.Colour.red()
                 )
             )
 
@@ -156,7 +156,7 @@ class Logs(commands.Cog):
                     url=channel.jump_url,
                     description=f"Канал назывался: **{channel.name}**",
                     thumbnail=channel.guild.icon.url if channel.guild.icon else self.bot.user.avatar.url,
-                    color=disnake.Colour.red()
+                    color=discord.Colour.red()
                 )
             )
 
@@ -170,7 +170,7 @@ class Logs(commands.Cog):
                     description=f"Название ветки: **{thread.name}**",
                     footer={"text": f"Дата создания: {thread.created_at.strftime('%Y.%m.%d %H:%M:%S')}", "icon_url": thread.guild.icon.url if thread.guild.icon else self.bot.user.avatar.url},
                     thumbnail=thread.guild.icon.url if thread.guild.icon else self.bot.user.avatar.url,
-                    color=disnake.Colour.red()
+                    color=discord.Colour.red()
                 )
             )
 
@@ -182,10 +182,10 @@ class Logs(commands.Cog):
                     title="Удаление ветки :eyes:",
                     description=f"Ветка называлась **{thread.name}**",
                     thumbnail=thread.guild.icon.url if thread.guild.icon else self.bot.user.avatar.url,
-                    color=disnake.Colour.red()
+                    color=discord.Colour.red()
                 )
             )
 
 
-def setup(bot):
-    bot.add_cog(Logs(bot))
+async def setup(bot):
+    await bot.add_cog(Logs(bot))

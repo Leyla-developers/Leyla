@@ -1,8 +1,7 @@
 import asyncio
-from threading import Thread
 
-import disnake
-from disnake.ext import commands
+import discord
+from discord.ext import commands
 
 
 class CoreEvents(commands.Cog):
@@ -28,8 +27,9 @@ class CoreEvents(commands.Cog):
 
     @commands.Cog.listener()
     async def on_connect(self):
-        print('Я подключилась к этой хуйне.')            
-        self.bot.load_extension('cogs.message_intent_commands.music')
+        # Музыка раньше подгружалась здесь, потому что ей нужен bot.user.
+        # В discord.py коги грузятся в setup_hook, когда bot.user уже известен.
+        print('Я подключилась к этой хуйне.')
 
     @commands.Cog.listener()
     async def on_message(self, message):
@@ -37,7 +37,7 @@ class CoreEvents(commands.Cog):
             await message.reply('Да, да, что такое?\nКоманды ты можешь посмотреть, введя `/` и найди мою аватарку в списке ботов. Там будут все команды, которые я могу тебе дать\n\n— Ссылка на сервер: <https://discord.gg/43zapTjgvm>\n— Сайт бота: <https://leylabot.ml/>\n— Пригласи меня и на другие сервера, тыкнув на кнопочку в профиле \🥺')
 
     @commands.Cog.listener()
-    async def on_guild_join(self, guild: disnake.Guild):
+    async def on_guild_join(self, guild: discord.Guild):
         channel = self.bot.get_channel(864408447029215232)
         await channel.send(
             embed=await self.bot.embeds.simple(
@@ -48,7 +48,7 @@ class CoreEvents(commands.Cog):
                     {"name": "Ботов", "value": len([i.id for i in guild.members if i.bot])}
                 ],
                 image=guild.icon.url if guild.icon else guild.owner.display_avatar.url, 
-                color=disnake.Color.green()
+                color=discord.Color.green()
             ) # type: ignore
         )
 
@@ -63,10 +63,10 @@ class CoreEvents(commands.Cog):
                     {"name": "Участников", "value": len(guild.members), "inline": True},
                     {"name": "Ботов", "value": len([i.id for i in guild.members if i.bot]), "inline": True}
                 ],
-                color=disnake.Color.red()
+                color=discord.Color.red()
             )
         )
 
 
-def setup(bot):
-    bot.add_cog(CoreEvents(bot))
+async def setup(bot):
+    await bot.add_cog(CoreEvents(bot))

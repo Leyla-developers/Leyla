@@ -1,8 +1,12 @@
-import disnake
-from disnake.ext import commands
+from typing import Optional
+
+import discord
+from discord import app_commands
+from discord.ext import commands
 
 from services import waifu_pics
 from Tools.update_changer import updated_username
+from Tools.interactions import send
 
 
 RP_DESCRIPTIONS = {
@@ -49,21 +53,26 @@ class RP(commands.Cog, name="ролевые игры", description="Люблю �
 
     COG_EMOJI = '🎭'
 
-    @commands.slash_command(description='Взаимодействовать с пользователем',)
+    def __init__(self, bot):
+        self.bot = bot
+
+    @app_commands.command(description='Взаимодействовать с пользователем')
+    @app_commands.choices(choice=[app_commands.Choice(name=x, value=x) for x in RP_DESCRIPTIONS.keys()])
     async def rp(
-        self, 
-        inter: disnake.ApplicationCommandInteraction, 
-        user: disnake.User = commands.Param(lambda inter: inter.author), 
-        choice: str = commands.Param(choices=[disnake.OptionChoice(x, x) for x in RP_DESCRIPTIONS.keys()])
+        self,
+        inter: discord.Interaction,
+        choice: str,
+        user: Optional[discord.User] = None
     ):
+        user = user or inter.user
         await inter.response.defer()
-        descriptions = RP_DESCRIPTIONS if user != inter.author and user != inter.bot.user else RP_DESCRIPTIONS_MYSELF if user == inter.author else RP_DESCRIPTIONS_LEYLA
+        descriptions = RP_DESCRIPTIONS if user != inter.user and user != inter.client.user else RP_DESCRIPTIONS_MYSELF if user == inter.user else RP_DESCRIPTIONS_LEYLA
         embed = await inter.client.embeds.simple(
             description=f'***{descriptions[choice].format(user=updated_username(user))}***',
             image=await waifu_pics.get_image('sfw', choice)
         )
-        await inter.send(embed=embed)
+        await send(inter, embed=embed)
 
 
-def setup(bot: commands.Bot):
-    bot.add_cog(RP(bot))
+async def setup(bot: commands.Bot):
+    await bot.add_cog(RP(bot))

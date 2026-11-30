@@ -1,36 +1,35 @@
 from os import environ
 
-import disnake
-from disnake.ext import commands
+import discord
 from config import Config
 import aiohttp
 
 
-class SupportButton(disnake.ui.View):
+class SupportButton(discord.ui.View):
     
     def __init__(self):
         super().__init__()
 
-    @disnake.ui.button(
+    @discord.ui.button(
         label="Сервер поддержки", 
-        style=disnake.ButtonStyle.blurple,
+        style=discord.ButtonStyle.blurple,
         emoji="✨"
     )
-    async def support_server(self, button, inter):
+    async def support_server(self, inter: discord.Interaction, button: discord.ui.Button):
         await inter.response.send_message("Сервер поддержки: https://discord.gg/43zapTjgvm", ephemeral=True)
 
 
-class Warns(disnake.ui.View):
+class Warns(discord.ui.View):
 
-    def __init__(self, member: disnake.Member):
+    def __init__(self, member: discord.Member):
         super().__init__()
         self.member = member
 
-    @disnake.ui.button(
+    @discord.ui.button(
         label="Все предупреждения",
-        style=disnake.ButtonStyle.blurple
+        style=discord.ButtonStyle.blurple
     )
-    async def warns(self, button, inter):
+    async def warns(self, inter: discord.Interaction, button: discord.ui.Button):
         warn_data = "\n".join([f"{i['reason']} | {i['warn_id']}" async for i in Config().DB.warns.find({"guild": inter.guild.id, "member": self.member.id})])
         
         async with aiohttp.ClientSession().post(
@@ -43,16 +42,16 @@ class Warns(disnake.ui.View):
             f"Ваша ссылка: [нажмите, чтобы просмотреть все предупреждения](https://www.toptal.com/developers/hastebin/{pastebin_data['key']})", ephemeral=True)
 
 
-class CurrencyButton(disnake.ui.View):
+class CurrencyButton(discord.ui.View):
 
     def __init__(self):
         super().__init__()
 
-    @disnake.ui.button(
+    @discord.ui.button(
         label="Остальные существующие валюты", 
-        style=disnake.ButtonStyle.blurple
+        style=discord.ButtonStyle.blurple
     )
-    async def currency_button(self, button, inter):
+    async def currency_button(self, inter: discord.Interaction, button: discord.ui.Button):
         currencies = [
             'AUD - Австралийский доллар', 'AZN - Азербайджанский манат',
             'GBP - Фунт стерлингов Соединенного королевства', 'AMD - Армянских драмов',

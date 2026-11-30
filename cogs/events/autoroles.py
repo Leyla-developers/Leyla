@@ -1,5 +1,5 @@
-import disnake
-from disnake.ext import commands
+import discord
+from discord.ext import commands
 
 
 class AutoRoles(commands.Cog):
@@ -21,5 +21,5 @@ class AutoRoles(commands.Cog):
                 await db.update_one({"guild": member.guild.id}, {"$pull": {"roles": role}})
 
 
-def setup(bot):
-    bot.add_cog(AutoRoles(bot))
+async def setup(bot):
+    await bot.add_cog(AutoRoles(bot))

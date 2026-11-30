@@ -2,7 +2,7 @@ from typing import NewType, Optional, List
 from dataclasses import dataclass
 from contextlib import suppress
 
-from disnake import Embed
+from discord import Embed
 
 @dataclass
 class Field:

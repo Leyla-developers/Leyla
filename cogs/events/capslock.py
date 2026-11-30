@@ -1,4 +1,6 @@
-from disnake.ext import commands
+from datetime import timedelta
+
+from discord.ext import commands
 
 
 class CapsLockAutoMod(commands.Cog):
@@ -32,7 +34,7 @@ class CapsLockAutoMod(commands.Cog):
                     await message.author.ban(reason="Caps lock")
 
                 case "timeout":
-                    await message.author.timeout(duration=data['action']['duration'])
+                    await message.author.timeout(timedelta(seconds=data['action']['duration']))
 
             if data['message']:
                 await message.channel.send(data['message'])
@@ -40,5 +42,5 @@ class CapsLockAutoMod(commands.Cog):
             await message.delete()
 
 
-def setup(bot):
-    bot.add_cog(CapsLockAutoMod(bot))
+async def setup(bot):
+    await bot.add_cog(CapsLockAutoMod(bot))

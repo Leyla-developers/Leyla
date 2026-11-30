@@ -1,5 +1,5 @@
-import disnake
-from disnake.ext import commands
+import discord
+from discord.ext import commands
 import emoji as emj
 
 
@@ -12,7 +12,7 @@ class EmojiRole(commands.Cog):
             return await self.bot.config.DB.emojirole.find_one({"_id": message})
 
     @commands.Cog.listener()
-    async def on_raw_reaction_add(self, payload: disnake.RawReactionActionEvent):
+    async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent):
         member = await self.bot.get_guild(payload.guild_id).fetch_member(payload.user_id)
 
         if member.bot:
@@ -29,7 +29,7 @@ class EmojiRole(commands.Cog):
                             await member.add_roles(self.bot.get_guild(payload.guild_id).get_role(int(j)))
 
     @commands.Cog.listener()
-    async def on_raw_reaction_remove(self, payload: disnake.RawReactionActionEvent):
+    async def on_raw_reaction_remove(self, payload: discord.RawReactionActionEvent):
         member = await self.bot.get_guild(payload.guild_id).fetch_member(payload.user_id)
 
         if await self.get_data_from_db(payload.message_id):
@@ -43,5 +43,5 @@ class EmojiRole(commands.Cog):
                             await member.remove_roles(self.bot.get_guild(payload.guild_id).get_role(int(j)))
 
 
-def setup(bot):
-    bot.add_cog(EmojiRole(bot))
+async def setup(bot):
+    await bot.add_cog(EmojiRole(bot))

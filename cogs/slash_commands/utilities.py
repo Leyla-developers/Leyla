@@ -7,7 +7,7 @@ import asyncio
 import calendar as cld
 from io import BytesIO
 from os import environ
-from typing import Literal
+from typing import Literal, Optional
 from bs4 import BeautifulSoup
 from urllib.parse import quote
 from datetime import datetime, timedelta
@@ -17,24 +17,26 @@ from PIL import Image
 from textwrap3 import wrap
 from humanize import naturaldelta
 
-import disnake
+import discord
 import wikipedia
 import emoji as emj
 from bs4 import BeautifulSoup
-from disnake.ext import commands
-from disnake import SelectOption
+from discord import app_commands
+from discord.ext import commands
+from discord import SelectOption
 from google.translator import GoogleTranslator
 
 from Tools.decoders import Decoder
 from Tools.paginator import Paginator
 from Tools.links import emoji_converter
-from Tools.exceptions import CustomError
+from Tools.exceptions import CustomError, is_nsfw
+from Tools.interactions import send
 from Tools.buttons import CurrencyButton
 from Tools.update_changer import updated_username
 
 
-class WikiDropdown(disnake.ui.Select):
-    def __init__(self, author: disnake.Member, wiki_options: list):
+class WikiDropdown(discord.ui.Select):
+    def __init__(self, author: discord.Member, wiki_options: list):
         self.author = author
 
         options = wiki_options
@@ -46,49 +48,56 @@ class WikiDropdown(disnake.ui.Select):
             custom_id="wiki_dropdown"
         )
 
-    async def callback(self, inter):
+    async def callback(self, inter: discord.Interaction):
         await inter.response.defer()
 
-        if inter.author.id == self.author.id:
+        if inter.user.id == self.author.id:
             data = wikipedia.page(title=wikipedia.search(self.values[0])[0])
-            embeds = [await inter.bot.embeds.simple(title=data.title, url=data.url, description=i) for i in wrap(data.content, 1998)]
-            await inter.edit_original_message(embed=embeds[0], view=Paginator(pages=embeds, author=inter.author))
+            embeds = [await inter.client.embeds.simple(title=data.title, url=data.url, description=i) for i in wrap(data.content, 1998)]
+            await inter.edit_original_response(embed=embeds[0], view=Paginator(pages=embeds, author=inter.user))
         else:
-            await inter.send('Не ты вызывал команду!', ephemeral=True)
+            await send(inter, 'Не ты вызывал команду!', ephemeral=True)
 
 
 class Utilities(commands.Cog, name="слэш-утилиты", description="Вроде некоторые команды полезны, хд."):
 
     COG_EMOJI = "🔧"
 
-    @commands.slash_command(
+    boticord_info_cmd = app_commands.Group(name="bcinfo", description="Вывод информации о сервере с BotiCord")
+    utilities_reminder = app_commands.Group(name="reminder", description='Напоминалка')
+
+    def __init__(self, bot):
+        self.bot = bot
+
+    @app_commands.command(
         description="Вывод аватара участника"
     )
-    async def avatar(self, inter, user: disnake.User = commands.Param(lambda inter: inter.author)):
+    async def avatar(self, inter: discord.Interaction, user: Optional[discord.User] = None):
+        user = user or inter.user
         formats = [
             f"[PNG]({user.display_avatar.replace(format='png', size=1024).url}) | ",
             f"[JPG]({user.display_avatar.replace(format='jpg', size=1024).url})",
             f" | [GIF]({user.display_avatar.replace(format='gif', size=1024).url})" if user.display_avatar.is_animated() else ""
         ]
-        embed = await inter.bot.embeds.simple(
+        embed = await inter.client.embeds.simple(
             title=f"Аватар {'бота' if user.bot else 'пользователя'} {user.name}",
             description=''.join(formats),
             image=user.display_avatar.url
         )
-        await inter.send(embed=embed)
+        await send(inter, embed=embed)
 
-    @commands.slash_command(
+    @app_commands.command(
         description='Перевод в/из азбуки морзе.'
     )
-    async def crypter(self, inter, decoder: typing.Literal['Морзе', 'Шифр Цезаря'],
-                      variant: typing.Literal['crypt', 'decrypt'], text):
-        if decoder == "Морзе":            
+    async def crypter(self, inter: discord.Interaction, decoder: typing.Literal['Морзе', 'Шифр Цезаря'],
+                      variant: typing.Literal['crypt', 'decrypt'], text: str):
+        if decoder == "Морзе":
             if variant == 'crypt':
                 morse = Decoder().to_morse(text)
             elif variant == 'decrypt':
                 morse = Decoder().from_morse(text)
 
-            embed = await inter.bot.embeds.simple(
+            embed = await inter.client.embeds.simple(
                 title='Decoder/Encoder морзе.',
                 description=morse
             )
@@ -100,18 +109,29 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
             elif variant == 'decrypt':
                 cezar = ''.join([chr(ord(i) - 3) for i in text])
 
-            embed = await inter.bot.embeds.simple(
+            embed = await inter.client.embeds.simple(
                 title='Decoder/Encoder шифра Цезаря (3).',
                 description=' '.join([i for i in cezar.split()])
             )
 
-        await inter.send(embed=embed)
+        await send(inter, embed=embed)
 
-    @commands.slash_command(
+    @app_commands.command(
         description="Вывод информации о гильдии",
     )
-    async def guild(self, inter: disnake.ApplicationCommandInteraction, guild: disnake.Guild = commands.Param(lambda inter: inter.guild)):
-        channel_ids = sorted(list(i.id for i in guild.channels if not isinstance(i, disnake.CategoryChannel)))
+    @app_commands.describe(guild="ID или название сервера (по умолчанию — текущий)")
+    async def guild(self, inter: discord.Interaction, guild: Optional[str] = None):
+        # В discord.py нет типа параметра Guild для слэш-команд — ищем сервер сами
+        if guild is None:
+            guild = inter.guild
+        else:
+            query = guild
+            guild = inter.client.get_guild(int(query)) if query.isdigit() else discord.utils.get(inter.client.guilds, name=query)
+
+            if guild is None:
+                raise commands.GuildNotFound(query)
+
+        channel_ids = sorted(list(i.id for i in guild.channels if not isinstance(i, discord.CategoryChannel)))
         role_ids = sorted(list(i.id for i in guild.roles if i.id != guild.default_role.id and not i.is_integration()))
         member_ids = sorted(list(i.id for i in guild.members if not i.bot))
         last_joined = list(i.mention + ' | ' + f'<t:{round(i.joined_at.timestamp())}:R>' for i in guild.members if i.joined_at == sorted(list(map(lambda x: x.joined_at, list(filter(lambda x: x.id != guild.owner_id, guild.members)))))[-1])
@@ -120,10 +140,10 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
         members = (
             f'Ботов: **{len(list(i.id for i in guild.members if i.bot))}**',
             f'Участников (не считая ботов): **{len(list(i.id for i in guild.members if not i.bot))}**',
-            f'Участников <:leyla_online:980318029764251679> (считая ботов): **{len(list(filter(lambda x: x.status == disnake.Status.online, guild.members)))}**',
-            f'Участников <:leyla_dnd:980318029860704317>: **{len(list(filter(lambda x: x.status == disnake.Status.dnd, guild.members)))}**',
-            f'Участников <:leyla_idle:980318419859685457>: **{len(list(filter(lambda x: x.status == disnake.Status.idle, guild.members)))}**',
-            f'Участников <:leyla_offline:980318029877502003>: **{len(list(filter(lambda x: x.status == disnake.Status.offline, guild.members)))}**',
+            f'Участников <:leyla_online:980318029764251679> (считая ботов): **{len(list(filter(lambda x: x.status == discord.Status.online, guild.members)))}**',
+            f'Участников <:leyla_dnd:980318029860704317>: **{len(list(filter(lambda x: x.status == discord.Status.dnd, guild.members)))}**',
+            f'Участников <:leyla_idle:980318419859685457>: **{len(list(filter(lambda x: x.status == discord.Status.idle, guild.members)))}**',
+            f'Участников <:leyla_offline:980318029877502003>: **{len(list(filter(lambda x: x.status == discord.Status.offline, guild.members)))}**',
         )
         dates = (
             f'Дата создания сервера: <t:{round(guild.created_at.timestamp())}:R>',
@@ -159,7 +179,7 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
         )
         roles = (
             f'Количество ролей: **{len(guild.roles)}**',
-            f'Ваша высшая роль: {inter.author.top_role.mention if inter.author in guild.members else "Вам нет на этом сервере("}',
+            f'Ваша высшая роль: {inter.user.top_role.mention if inter.user in guild.members else "Вам нет на этом сервере("}',
             f'Роль бустеров: {guild.premium_subscriber_role.mention if bool(guild.premium_subscriber_role) else "На сервере нет роли бустеров"}',
         )
 
@@ -171,9 +191,9 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
             {'name': '> Роли', 'value': '\n'.join(roles)},
             {'name': '> Прочее', 'value': '\n'.join(other)},
         ]
-        embed = await inter.bot.embeds.simple(
-            title=f'Информация о {guild.name}', 
-            description='У сервера нет описания :(' if not guild.description else guild.description, 
+        embed = await inter.client.embeds.simple(
+            title=f'Информация о {guild.name}',
+            description='У сервера нет описания :(' if not guild.description else guild.description,
             fields=fields,
         )
 
@@ -183,20 +203,21 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
         if guild.banner:
             embed.set_image(url=guild.banner.url)
 
-        await inter.send(embed=embed)
+        await send(inter, embed=embed)
 
-    @commands.slash_command(
+    @app_commands.command(
         description="Вывод информации о юзере"
     )
-    async def user(self, inter, user: disnake.User = commands.Param(lambda inter: inter.author)):
+    async def user(self, inter: discord.Interaction, user: Optional[discord.User] = None):
+        user = user or inter.user
         statuses = {
-            disnake.Status.online: '<:leyla_online:980318029764251679>',
-            disnake.Status.dnd: '<:leyla_dnd:980318029860704317>',
-            disnake.Status.idle: '<:leyla_idle:980318419859685457>',
-            disnake.Status.offline: '<:leyla_offline:980318029877502003>'
+            discord.Status.online: '<:leyla_online:980318029764251679>',
+            discord.Status.dnd: '<:leyla_dnd:980318029860704317>',
+            discord.Status.idle: '<:leyla_idle:980318419859685457>',
+            discord.Status.offline: '<:leyla_offline:980318029877502003>'
         }
-        embed = await inter.bot.embeds.simple(title=f'Информация о {"боте" if user.bot else "пользователе"} {user.name}')
-        user = await inter.bot.fetch_user(user.id)
+        embed = await inter.client.embeds.simple(title=f'Информация о {"боте" if user.bot else "пользователе"} {user.name}')
+        user = await inter.client.fetch_user(user.id)
 
         if user.banner:
             embed.set_image(url=user.banner.url)
@@ -217,13 +238,13 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
 
             embed.title = f'Информация о {"боте" if user.bot else "пользователе"} {user.name} {"📱" if user_to_member.is_on_mobile() else "🖥️"}'
 
-            permissions_embed = inter.bot.embed(
+            permissions_embed = inter.client.embed(
                 title=f'Права {user_to_member}',
                 description='```' + 'diff\n' + '\n'.join([f'{bool_to_symbol[i[-1]]} {i[0].replace("_", " ").capitalize()}' for i in user_to_member.guild_permissions]) + '```'
             ).start()
             embeds.append(permissions_embed)
 
-            spotify = list(filter(lambda x: isinstance(x, disnake.activity.Spotify), user_to_member.activities))
+            spotify = list(filter(lambda x: isinstance(x, discord.Spotify), user_to_member.activities))
             second_information = [
                 f"Зашёл(-ла) на сервер: **<t:{round(user_to_member.joined_at.timestamp())}:R> | {(datetime.utcnow() - user_to_member.joined_at.replace(tzinfo=None)).days} дней**",
                 f"Количество ролей: **{len(list(filter(lambda role: role, user_to_member.roles)))}**",
@@ -235,54 +256,53 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
                 timestamps = (str(data._timestamps['end'])[:10], str(data._timestamps['start'])[:10])
 
                 embed.add_field(
-                    name="Информация про трек спотифай", 
+                    name="Информация про трек спотифай",
                     value=f"Песня: [{data.title} | {', '.join(data.artists)}]({data.track_url})\n" \
                         f"Альбом: [{data.album}]({data.album_cover_url})\n" \
                         f"Длительность песни: {naturaldelta(data.duration.total_seconds())} | <t:{timestamps[0]}:R> - <t:{timestamps[-1]}:R>"
                 )
 
             if len(user_to_member.activities) > 0:
-                activities_embed = inter.bot.embed(
+                activities_embed = inter.client.embed(
                     title=f"Активности {user_to_member}",
                     description='\n'.join([f'{i.name} | <t:{round(i.created_at.timestamp())}:R>' for i in user_to_member.activities])
                 ).start()
                 embeds.append(activities_embed)
 
         embed.description = "\n".join(main_information) + "\n" + "\n".join(second_information) if user in inter.guild.members else "\n".join(main_information)
-        
+
         if len(embeds) > 1:
-            view = Paginator(embeds, inter.author)
+            view = Paginator(embeds, inter.user)
         else:
             view = None
 
-        await inter.send(embed=embeds[0], view=view) if view is not None else await inter.send(embed=embeds[0])
+        await send(inter, embed=embeds[0], view=view) if view is not None else await send(inter, embed=embeds[0])
 
 
-    @commands.slash_command(
+    @app_commands.command(
         description="Получить эмодзик"
     )
-    async def emoji(self, inter, emoji):
+    async def emoji(self, inter: discord.Interaction, emoji: str):
         if emoji in emj.UNICODE_EMOJI_ALIAS_ENGLISH:
-            await inter.send(emoji)
+            await send(inter, emoji)
         else:
             get_emoji_id = int(''.join(re.findall(r'[0-9]', emoji)))
             url = f"https://cdn.discordapp.com/emojis/{get_emoji_id}.gif?size=480&quality=lossless"
-            embed = await inter.bot.embeds.simple(
+            embed = await inter.client.embeds.simple(
                 title=f"Эмодзи **{emoji}**",
                 image=await emoji_converter('webp', url)
             )
 
-            await inter.send(embed=embed)
+            await send(inter, embed=embed)
 
-    @commands.slash_command(description="Данная команда может поднять сервер или бота в топе на boticord'e")
+    @app_commands.command(description="Данная команда может поднять сервер или бота в топе на boticord'e")
+    @app_commands.describe(up_object="Идентификатор сервера или бота, которого вы хотите апнуть")
     async def up(
-        self, 
-        interaction: disnake.ApplicationCommandInteraction, 
-        up_object: str = commands.Param(
-            default=lambda interaction: str(interaction.guild.id),
-            description="Идентификатор сервера или бота, которого вы хотите апнуть"
-        )
+        self,
+        interaction: discord.Interaction,
+        up_object: Optional[str] = None
     ):
+        up_object = up_object or str(interaction.guild.id)
         boticord_token = environ['BCORD']
         boticord_api_url = "https://api.boticord.top/v3"
         captcha_prepare_route = "/resources/ups/service/prepare"
@@ -290,7 +310,7 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
         captcha_prepare_data = {
             "token": boticord_token,
             "resource": up_object,
-            "user": str(interaction.author.id)
+            "user": str(interaction.user.id)
         }
 
         async with aiohttp.ClientSession() as session:
@@ -298,7 +318,7 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
                 prepare_data_response_json, prepare_data_status = (await response.json(), response.status)
 
         if prepare_data_status == 429:
-            await interaction.send("Вы уже апали (а если сервер - кто-то уже апнул)! "
+            await send(interaction, "Вы уже апали (а если сервер - кто-то уже апнул)! "
                                   f"Приходите через <t:{round(datetime.now().timestamp() + (prepare_data_response_json['result']['cd'] / 1000))}:R>",
                                   ephemeral=True)
             return
@@ -308,13 +328,13 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
             error_messages = [i['message'] for i in prepare_data_response_json["errors"]]
 
             if error_messages[0] == "Unknown user":
-                await interaction.send("Авторизуйтесь на [сайте](<https://boticord.top>), чтобы апнуть")
+                await send(interaction, "Авторизуйтесь на [сайте](<https://boticord.top>), чтобы апнуть")
                 return
 
             errors = zip(error_codes, error_messages)
-            await interaction.send(
+            await send(interaction,
                 f"Такого сервера или бота не существует (или ещё какая-то ошибка).\n" +
-                '\n'.join([f'{error_code} - {error_message}' for error_code, error_message in errors]), 
+                '\n'.join([f'{error_code} - {error_message}' for error_code, error_message in errors]),
                 ephemeral=True
             )
             return
@@ -324,12 +344,12 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
         emojis = zip(prepare_captcha["choices"], list(range(3)))
         image = prepare_captcha['image']
         await interaction.response.send_message(
-            file=disnake.File(
-                BytesIO(base64.b64decode(image)), 
+            file=discord.File(
+                BytesIO(base64.b64decode(image)),
                 filename="captcha.jpg"
             )
         )
-        message = await interaction.original_message()
+        message = await interaction.original_response()
         reactions = {emoji: index for emoji, index in emojis}
 
         for emoji in reactions.keys():
@@ -339,14 +359,14 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
         try:
             reaction = (await interaction.client.wait_for('reaction_add', timeout=15))[0]
         except asyncio.TimeoutError:
-            await interaction.send("Никто не прошёл капчу! Время вышло.")
+            await send(interaction, "Никто не прошёл капчу! Время вышло.")
             return
         finally:
             captcha_answer = reactions[reaction.emoji]
             proceed_to_send_data = {
                 "token": boticord_token,
                 "resource": str(up_object),
-                "user": str(interaction.author.id),
+                "user": str(interaction.user.id),
                 "captchaId": captcha_id,
                 "captchaAnswer": captcha_answer
             }
@@ -355,24 +375,24 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
                     proceed_data_response = await response.json()
 
             if 'errors' in proceed_data_response:
-                await interaction.send("Вы выбрали неверный эмодзи.")
+                await send(interaction, "Вы выбрали неверный эмодзи.")
             else:
                 await message.clear_reactions()
-                await interaction.edit_original_message("[UP](<https://boticord.top>) был успешно произведён! ✅", file=None)
+                await interaction.edit_original_response(content="[UP](<https://boticord.top>) был успешно произведён! ✅", attachments=[])
 
-    @commands.is_nsfw()
-    @commands.slash_command(name='emoji-random', description="Я найду тебе рандомный эмодзик :3")
-    async def random_emoji(self, inter):
-        emoji = random.choice(inter.bot.emojis)
-        await inter.send(embed=await inter.bot.embeds.simple(description="Эмодзяяяяяяяя", image=emoji.url, fields=[
+    @app_commands.command(name='emoji-random', description="Я найду тебе рандомный эмодзик :3")
+    @is_nsfw()
+    async def random_emoji(self, inter: discord.Interaction):
+        emoji = random.choice(inter.client.emojis)
+        await send(inter, embed=await inter.client.embeds.simple(description="Эмодзяяяяяяяя", image=emoji.url, fields=[
             {'name': 'Скачать эмодзик', 'value': f'[ТЫКТЫКТЫК]({emoji.url})'}]))
 
-    @commands.slash_command(
+    @app_commands.command(
         name="random-anime",
-        description="Вы же любите аниме? Я да, а вот тут я могу порекомендовать вам аниме!",
-        guild_ids=[864367089102749726]
+        description="Вы же любите аниме? Я да, а вот тут я могу порекомендовать вам аниме!"
     )
-    async def random_anime(self, inter):
+    @app_commands.guilds(864367089102749726)
+    async def random_anime(self, inter: discord.Interaction):
         url = 'https://animego.org'
 
         async with aiohttp.ClientSession(
@@ -389,16 +409,16 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
                 url = f'{url}{res.url._val.path}'
                 await session.close()
         desc = re.sub('\n', '', desc, 1)
-        await inter.send(
-            embed=await inter.bot.embeds.simple(
+        await send(inter,
+            embed=await inter.client.embeds.simple(
                 description=f'**[{name}]({url})**\n**Описание**\n> {desc}',
                 thumbnail=re.sub('media/cache/thumbs_\d{3}x\d{3}', '', img)
             )
         )
 
-    @commands.slash_command(name="currency", description="Подскажу вам курс той или иной валюты :) (В рублях!)")
-    async def currency_converter(self, inter, currency, how_many: float = 0):
-        async with inter.bot.session.get('https://www.cbr-xml-daily.ru/daily_json.js') as response:
+    @app_commands.command(name="currency", description="Подскажу вам курс той или иной валюты :) (В рублях!)")
+    async def currency_converter(self, inter: discord.Interaction, currency: str, how_many: float = 0.0):
+        async with inter.client.session.get('https://www.cbr-xml-daily.ru/daily_json.js') as response:
             cb_data = await response.text()
 
         json_cb_data = json.loads(cb_data)
@@ -409,8 +429,8 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
         if currency.upper() in data:
             upper_currency = currency.upper()
 
-            await inter.send(
-                embed=await inter.bot.embeds.simple(
+            await send(inter,
+                embed=await inter.client.embeds.simple(
                     title=f'Курс - {get_currency[upper_currency]} ({upper_currency})',
                     description=f'Один {get_currency[upper_currency]} на данный момент стоит **{round(data[upper_currency]["Value"], 2) / data[upper_currency]["Nominal"]}** рублей. ({round(data[upper_currency]["Value"] - data[upper_currency]["Previous"], 1)})',
                     fields=[
@@ -434,20 +454,20 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
                 ), view=view
             )
         else:
-            await inter.send(
-                embed=await inter.bot.embeds.simple(
+            await send(inter,
+                embed=await inter.client.embeds.simple(
                     title='Курс... Так, стоп',
                     description="Такой валюты не существует! Попробуйте выбрать любую из валют (Кнопка ниже)"
                 ), view=view
             )
 
-    @commands.slash_command(description="Переведу тебе всё, что можно!")
-    async def translate(self, inter, text, to_language, from_language='auto'):
+    @app_commands.command(description="Переведу тебе всё, что можно!")
+    async def translate(self, inter: discord.Interaction, text: str, to_language: str, from_language: str = 'auto'):
         google = GoogleTranslator()
         data = await google.translate_async(text, to_language, from_language)
 
-        await inter.send(
-            embed=await inter.bot.embeds.simple(
+        await send(inter,
+            embed=await inter.client.embeds.simple(
                 title='Лейла-переводчик',
                 description=data,
                 fields=[{"name": "Оригинальный текст", "value": text}],
@@ -458,27 +478,23 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
             )
         )
 
-    @commands.slash_command(description="Помогу решить почти любой пример!")
-    async def calculator(self, inter, expression: str):
-        async with inter.bot.session.get(f'http://api.mathjs.org/v4/?expr={quote(expression)}') as response:
+    @app_commands.command(description="Помогу решить почти любой пример!")
+    async def calculator(self, inter: discord.Interaction, expression: str):
+        async with inter.client.session.get(f'http://api.mathjs.org/v4/?expr={quote(expression)}') as response:
             data = await response.text()
 
-        await inter.send(
-            embed=await inter.bot.embeds.simple(
+        await send(inter,
+            embed=await inter.client.embeds.simple(
                 title='Калькулятор',
                 fields=[{"name": "Введённый пример", "value": expression, 'inline': True},
                         {'name': "Результат", "value": data, 'inline': True}]
             )
         )
 
-    @commands.slash_command(name="bcinfo", description="Вывод информации о сервере с BotiCord")
-    async def boticord_info_cmd(self, inter):
-        ...
-
-    @boticord_info_cmd.sub_command(name='server', description="Вывод информации о сервере с BotiCord'a!")
-    async def boticord_server_info(self, inter, guild=None):
-        async with inter.bot.session.get(
-                f'https://api.boticord.top/v1/server/{inter.bot.get_guild(guild).id if inter.bot.get_guild(guild) in inter.bot.guilds else inter.guild.id if guild is None else guild}') as response:
+    @boticord_info_cmd.command(name='server', description="Вывод информации о сервере с BotiCord'a!")
+    async def boticord_server_info(self, inter: discord.Interaction, guild: Optional[str] = None):
+        async with inter.client.session.get(
+                f'https://api.boticord.top/v1/server/{inter.client.get_guild(guild).id if inter.client.get_guild(guild) in inter.client.guilds else inter.guild.id if guild is None else guild}') as response:
             request = await response.json()
 
         if 'information' in request.keys():
@@ -495,14 +511,14 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
                     'youtube'] else None,
             ]
             md = cld.monthrange(datetime.now().year, datetime.now().month)[-1]
-            embed = await inter.bot.embeds.simple(
+            embed = await inter.client.embeds.simple(
                 title=request['information']['name'],
                 description=f'**Владелец:** {guild.owner.name if guild else inter.guild.owner.name}\n' +
-                            BeautifulSoup(request['information']['longDescription'], 'lxml').text if guild in inter.bot.guilds else '' + BeautifulSoup(request[
+                            BeautifulSoup(request['information']['longDescription'], 'lxml').text if guild in inter.client.guilds else '' + BeautifulSoup(request[
                     'information']['longDescription']).text,
-                url=f"https://boticord.top/server/{inter.bot.get_guild(guild).id if inter.bot.get_guild(guild) in inter.bot.guilds else inter.guild.id if guild is None else guild}",
+                url=f"https://boticord.top/server/{inter.client.get_guild(guild).id if inter.client.get_guild(guild) in inter.client.guilds else inter.guild.id if guild is None else guild}",
                 footer={"text": request['information']['shortDescription'],
-                        'icon_url': inter.author.display_avatar.url},
+                        'icon_url': inter.user.display_avatar.url},
                 fields=[
                     {
                         "name": f"Количество бампов (оценок) | До сброса (дней)",
@@ -536,21 +552,21 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
         else:
             raise CustomError("Сервера нет на ботикорд (или произошла какая-либо непредвиденная ошибка).")
 
-        await inter.send(embed=embed)
+        await send(inter, embed=embed)
 
-    @boticord_info_cmd.sub_command(name='bot', description="Вывод информации о боте с BotiCord'a!")
-    async def boticord_bot_info(self, inter, bot=None):
-        async with inter.bot.session.get(f'https://api.boticord.top/v1/bot/{bot}') as response:
+    @boticord_info_cmd.command(name='bot', description="Вывод информации о боте с BotiCord'a!")
+    async def boticord_bot_info(self, inter: discord.Interaction, bot: Optional[str] = None):
+        async with inter.client.session.get(f'https://api.boticord.top/v1/bot/{bot}') as response:
             request = await response.json()
 
         if 'information' in request:
-            fetch_developers = [await inter.bot.fetch_user(i) for i in request["information"]["developers"]]
+            fetch_developers = [await inter.client.fetch_user(i) for i in request["information"]["developers"]]
             fields = [
                 {
                     "name": "Статистика", "value": f'Серверов: {request["information"]["stats"]["servers"]}\n' + \
                                                    f'Пользователей: {request["information"]["stats"]["users"]}\n' + \
                                                    f'Шардов: {request["information"]["stats"]["shards"]}\n', "inline": True
-                }, 
+                },
                 {"name": "Тэги", "value": ', '.join(request['information']['tags']), "inline": True},
                 {
                     "name": "BCord статистика", "value": f'Оценок: {request["information"]["bumps"]}\n' + \
@@ -560,36 +576,36 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
                 {"name": "Разработчики", "value": f'Разработчики: {", ".join([str(i) for i in fetch_developers])}\n', "inline": True}
             ]
 
-            embed = await inter.bot.embeds.simple(
-                title=f'Информация о {bot}', 
-                description=BeautifulSoup(request['information']['longDescription'], 'lxml').text, 
-                footer={'text': request['information']['shortDescription'], 'icon_url': inter.author.display_avatar.url},
+            embed = await inter.client.embeds.simple(
+                title=f'Информация о {bot}',
+                description=BeautifulSoup(request['information']['longDescription'], 'lxml').text,
+                footer={'text': request['information']['shortDescription'], 'icon_url': inter.user.display_avatar.url},
                 fields=fields
             )
-            await inter.send(embed=embed)
+            await send(inter, embed=embed)
         else:
             raise CustomError("Я не нашла ничего по такому запросу!")
 
     async def giveaway_check(self, interaction, time):
         await asyncio.sleep(time)
 
-        async for i in interaction.bot.config.DB.giveaway.find({"time": {"$lte": datetime.now()}}):
-            if interaction.bot.get_guild(i['guild']) in interaction.bot.guilds:
-                message = await interaction.bot.get_channel(i['channel']).fetch_message(i['message_id'])
-                embed = await interaction.bot.embeds.simple(
-                    title='> Розыгрыш окончен!', 
+        async for i in interaction.client.config.DB.giveaway.find({"time": {"$lte": datetime.now()}}):
+            if interaction.client.get_guild(i['guild']) in interaction.client.guilds:
+                message = await interaction.client.get_channel(i['channel']).fetch_message(i['message_id'])
+                embed = await interaction.client.embeds.simple(
+                    title='> Розыгрыш окончен!',
                     description=f"**Приз:** {i['prize']}\n**Победитель:** {''.join(random.choices([i.mention async for i in message.reactions[0].users()], k=i['count']))}",
                 )
                 await message.edit(embed=embed)
-        
-            await interaction.bot.config.DB.giveaway.delete_one({"guild": i['guild'], 'prize': i['prize']})
+
+            await interaction.client.config.DB.giveaway.delete_one({"guild": i['guild'], 'prize': i['prize']})
 
 
-    @commands.slash_command(name="giveaway", description="Можно всякие там розыгрыши делатц...")
-    @commands.has_permissions(manage_roles=True)
+    @app_commands.command(name="giveaway", description="Можно всякие там розыгрыши делатц...")
+    @app_commands.checks.has_permissions(manage_roles=True)
     async def utilities_giveaway(
-        self, inter,
-        giveaway_channel: disnake.TextChannel, prize: str,
+        self, inter: discord.Interaction,
+        giveaway_channel: discord.TextChannel, prize: str,
         time: int, unit: Literal['Секунд', 'Минут', 'Часов', 'Дней'], prizes_count: int = 1
     ):
         if time <= 0:
@@ -602,22 +618,22 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
                 'Дней': datetime.now() + timedelta(days=time),
             }
 
-            embed = await inter.bot.embeds.simple(
+            embed = await inter.client.embeds.simple(
                 title='> Розыгрыш!',
                 description=f"**Приз:** {prize}",
-                footer={"text": f'До окончания: {time} {unit.lower()}', 'icon_url': inter.author.display_avatar.url}
+                footer={"text": f'До окончания: {time} {unit.lower()}', 'icon_url': inter.user.display_avatar.url}
             )
             message = await giveaway_channel.send(embed=embed)
             await message.add_reaction('👍')
-            await inter.bot.config.DB.giveaway.insert_one(
+            await inter.client.config.DB.giveaway.insert_one(
                 {"guild": inter.guild.id, "count": prizes_count, "prize": prize, "time": time_convert[unit],
                  "channel": giveaway_channel.id,
                  "message_id": message.id}
             )
             asyncio.create_task(self.giveaway_check(inter, time_convert[unit]))
 
-    @commands.slash_command(name='role-info', description="Выдам информацию о любой роли на сервере")
-    async def utilities_role_info(self, inter, role: disnake.Role):
+    @app_commands.command(name='role-info', description="Выдам информацию о любой роли на сервере")
+    async def utilities_role_info(self, inter: discord.Interaction, role: discord.Role):
         role_info_array = [
             f'Цвет роли: **{hex(role.color.value)}**',
             f'Интеграция: **{"Да" if role.is_integration() else "Нет"}**',
@@ -627,7 +643,7 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
             f'Позиция: **{role.position}**',
             f'Роль создана: <t:{round(role.created_at.timestamp())}:D>'
         ]
-        embed = await inter.bot.embeds.simple(
+        embed = await inter.client.embeds.simple(
             title=f"Информация о {role.name}",
             description='\n'.join(role_info_array),
         )
@@ -635,75 +651,67 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
         if role.icon:
             embed.set_thumbnail(url=role.icon.url)
 
-        await inter.send(embed=embed)
+        await send(inter, embed=embed)
 
-    @commands.slash_command(
+    @app_commands.command(
         name='wikipedia',
         description="Найдётся всё!"
     )
-    async def utilities_wiki(self, inter, query: str) -> str:
+    async def utilities_wiki(self, inter: discord.Interaction, query: str):
         wikipedia.set_lang(prefix='ru')
-        wiki_view = disnake.ui.View()
+        wiki_view = discord.ui.View()
 
         if len(wikipedia.search(query)):
             wiki_view.add_item(
                 WikiDropdown(
                     wiki_options=[SelectOption(label=i) for i in wikipedia.search(query)],
-                    bot=inter.bot,
-                    author=inter.author
+                    author=inter.user
                 )
             )
         else:
-            wiki_view.add_item(disnake.ui.Button(label='Ничего не найдено :(', disabled=True))
+            wiki_view.add_item(discord.ui.Button(label='Ничего не найдено :(', disabled=True))
 
-        await inter.send(view=wiki_view)
+        await send(inter, view=wiki_view)
 
-
-    @commands.slash_command(
-        name="reminder",
-        description='Напоминалка'
-    )
-    async def utilities_reminder(self, inter):
-        ...
 
     async def reminder_task(self, inter):
         await asyncio.sleep(1)
-        db = inter.bot.config.DB.reminder
+        db = inter.client.config.DB.reminder
         reminders = db.find({'time': {'$lte': datetime.now()}})
 
         async for reminder in reminders:
             ids = reminder['member']
-            member = await inter.bot.fetch_user(ids)
-            #channel = await inter.bot.fetch_channel(reminder['channel'])
-            embed = await inter.bot.embeds.simple(
+            member = await inter.client.fetch_user(ids)
+            #channel = await inter.client.fetch_channel(reminder['channel'])
+            embed = await inter.client.embeds.simple(
                 title='Вы ничего не забыли?',
                 description='Вы просили меня, напомнить Вас о чём-то важном, наверное',
                 fields=[{'name': 'Напоминание', 'value': reminder['text'] if len(reminder['text']) < 1024 else reminder['text'][:1023]+'...'}]
             )
 
-            await inter.send(content=inter.author.mention, embed=embed)
+            await send(inter, content=inter.user.mention, embed=embed)
             return await db.delete_one(reminder)
 
-    @utilities_reminder.sub_command(
+    @utilities_reminder.command(
         name="set",
         description='Установка напоминания',
     )
-    async def reminder_set(self, inter, text: str, duration: int, unit: Literal['Секунд', 'Минут', 'Часов', 'Дней']):
+    async def reminder_set(self, inter: discord.Interaction, text: str, duration: int, unit: Literal['Секунд', 'Минут', 'Часов', 'Дней']):
         time_convert = {
             'Секунд': datetime.now() + timedelta(seconds=duration),
             'Минут': datetime.now() + timedelta(minutes=duration),
             'Часов': datetime.now() + timedelta(hours=duration),
             'Дней': datetime.now() + timedelta(days=duration)
         }
-        db = inter.bot.config.DB.reminder
+        db = inter.client.config.DB.reminder
 
         if not re.match(r'https?:\/\/(www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b([-a-zA-Z0-9()@:%_\+.~#?&//=]*)', text):
             if duration <= 0:
                 raise CustomError("Э! Ниже нуля нельзя! Продолжительность укажите, пожалуйста, корректную \🥺")
             else:
-                await db.insert_one({"guild": inter.guild.id, "member": inter.author.id, "text": text, 'time': time_convert[unit], 'channel': inter.channel.id})
-                await inter.send(
-                    embed=await inter.bot.embeds.simple(
+                await db.insert_one({"guild": inter.guild.id, "member": inter.user.id, "text": text, 'time': time_convert[unit], 'channel': inter.channel.id})
+                await send(inter,
+                    embed=await inter.client.embeds.simple(
                         title="Напоминалка установлена!",
                         fields=[
                             {'name': 'Сообщение', 'value': text[:1023]},
@@ -713,24 +721,24 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
                 )
                 await asyncio.create_task(self.reminder_task(inter))
         else:
-            await inter.send('Нельзя добавлять ссылки, увы :(')
-    
-    @commands.slash_command(
+            await send(inter, 'Нельзя добавлять ссылки, увы :(')
+
+    @app_commands.command(
         name="invites",
         description="Показывает топ приглашений"
     )
-    async def invites_top_info(self, inter):
+    async def invites_top_info(self, inter: discord.Interaction):
         data = enumerate(sorted([(i.uses, str(i.inviter), i.url) for i in await inter.guild.invites()], key=lambda x: x[0], reverse=True))
         invite_data = list(data)
         yield_invite_data = lambda _: (f'{i[0]+1}. "{i[-1][-1].split("/")[-1]}" -> {i[1][0]} | {i[1][1]}' for i in invite_data if i[0]+1 <= 15)
 
-        await inter.send(
-            embed=inter.bot.embed(
-                title="Топ тех, кто приглашал", 
+        await send(inter,
+            embed=inter.client.embed(
+                title="Топ тех, кто приглашал",
                 description='```py\n' + '\n'.join(list(yield_invite_data(invite_data))) + '```'
             ).start()
         )
 
 
-def setup(bot: commands.Bot):
-    bot.add_cog(Utilities(bot))
+async def setup(bot: commands.Bot):
+    await bot.add_cog(Utilities(bot))

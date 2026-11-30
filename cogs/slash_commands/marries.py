@@ -2,53 +2,55 @@ from datetime import datetime
 
 from config import Config
 
-import disnake
-from disnake.ext import commands
+import discord
+from discord import app_commands
+from discord.ext import commands
 from Tools.exceptions import CustomError
+from Tools.interactions import send
 
 
-class MarryButton(disnake.ui.View):
+class MarryButton(discord.ui.View):
 
-    def __init__(self, author, partner: disnake.Member):
+    def __init__(self, author, partner: discord.Member):
         super().__init__()
         self.partner = partner
         self.author = author
         self.value = None
         self.config = Config()
-    
-    @disnake.ui.button(label="Принять", style=disnake.ButtonStyle.green)
-    async def marry_button_accept(self, button, inter):
-        if inter.author.id != self.partner.id:
+
+    @discord.ui.button(label="Принять", style=discord.ButtonStyle.green)
+    async def marry_button_accept(self, inter: discord.Interaction, button: discord.ui.Button):
+        if inter.user.id != self.partner.id:
             await inter.response.send_message("Принять должен тот, кого вы попросили!", ephemeral=True)
         else:
-            await inter.response.send_message(f'{inter.author.mention} Согласен(на) быть партнёром 🎉')
+            await inter.response.send_message(f'{inter.user.mention} Согласен(на) быть партнёром 🎉')
             await self.config.DB.marries.insert_one({"_id": self.author.id, "mate": self.partner.id, 'time': datetime.now()})
             self.stop()
 
-    @disnake.ui.button(label="Отказать", style=disnake.ButtonStyle.red)
-    async def marry_button_cancel(self, button, inter):
-        if inter.author.id != self.partner.id:
+    @discord.ui.button(label="Отказать", style=discord.ButtonStyle.red)
+    async def marry_button_cancel(self, inter: discord.Interaction, button: discord.ui.Button):
+        if inter.user.id != self.partner.id:
             await inter.response.send_message("Нажать должен(на) тот, кого вы попросили!", ephemeral=True)
         else:
-            await inter.response.send_message(f'{inter.author.id} Не согласен(на) быть партнёром')
+            await inter.response.send_message(f'{inter.user.id} Не согласен(на) быть партнёром')
             self.stop()
 
 
-class DivorceButton(disnake.ui.View):
+class DivorceButton(discord.ui.View):
 
-    def __init__(self, partner: disnake.Member):
+    def __init__(self, partner: discord.Member):
         super().__init__()
         self.partner = partner
         self.value = None
         self.config = Config()
-    
-    @disnake.ui.button(label="Разорвать брак", style=disnake.ButtonStyle.red)
-    async def divorce_button_accept(self, button, inter):
-        if inter.author.id != self.partner.id:
+
+    @discord.ui.button(label="Разорвать брак", style=discord.ButtonStyle.red)
+    async def divorce_button_accept(self, inter: discord.Interaction, button: discord.ui.Button):
+        if inter.user.id != self.partner.id:
             await inter.response.send_message("Нажать должен(а) тот(а), с кем пользователь замужем!", ephemeral=True)
         else:
             await inter.response.send_message(f'{self.partner.mention} Согласился(ась) расторгнуть брак(. Удачи.')
-            await self.config.DB.marries.delete_one({"$or": [{"_id": inter.author.id}, {"mate": self.partner.id}]})
+            await self.config.DB.marries.delete_one({"$or": [{"_id": inter.user.id}, {"mate": self.partner.id}]})
             self.stop()
 
 
@@ -56,54 +58,58 @@ class Marries(commands.Cog, name="свадьбы", description="Можно по�
 
     COG_EMOJI = "💍"
 
-    async def is_married(self, author: disnake.Member, bot):
+    marry_cmd = app_commands.Group(name='marry', description="Свадьбы")
+
+    def __init__(self, bot):
+        self.bot = bot
+
+    async def is_married(self, author: discord.Member, bot):
         return await bot.config.DB.marries.count_documents({'$or': [{'_id': author.id}, {'mate': author.id}]})
 
-    @commands.slash_command(name='marry', description="Свадьбы")
-    async def marry_cmd(self, inter):
-        ...
-
-    @marry_cmd.sub_command(name="invite", description="Предложить сыграть свадьбу кому-либо")
-    async def marry_invite(self, inter, member: disnake.Member):
-        if inter.author.id == member.id:
+    @marry_cmd.command(name="invite", description="Предложить сыграть свадьбу кому-либо")
+    async def marry_invite(self, inter: discord.Interaction, member: discord.Member):
+        if inter.user.id == member.id:
             raise CustomError("Выйти замуж за самого себя..?")
-        elif await self.is_married(inter.author, inter.bot) == 0:
-            await inter.send(
-                embed=await inter.bot.embeds.simple(
-                    title="Свадьба, получается <3", 
-                    description=f"{inter.author.mention} предлагает {member.mention} сыграть свадьбу. Ммм...)",
-                    footer={"text": "Только, давайте, без беременная в 16, хорошо?", 'icon_url': inter.author.display_avatar.url}
-                ), view=MarryButton(author=inter.author, partner=member)
+        elif await self.is_married(inter.user, inter.client) == 0:
+            await send(
+                inter,
+                embed=await inter.client.embeds.simple(
+                    title="Свадьба, получается <3",
+                    description=f"{inter.user.mention} предлагает {member.mention} сыграть свадьбу. Ммм...)",
+                    footer={"text": "Только, давайте, без беременная в 16, хорошо?", 'icon_url': inter.user.display_avatar.url}
+                ), view=MarryButton(author=inter.user, partner=member)
             )
         else:
             raise CustomError(f"Эм) Вы и/или {member.mention} женаты. На что вы надеетесь?")
 
-    @marry_cmd.sub_command(name='divorce', description="Развод с партнёром")
-    async def marry_divorce(self, inter):
-        if await self.is_married(inter.author, inter.bot) > 0:
-            await inter.send(
-                embed=await inter.bot.embeds.simple(
-                    title='Вы уверены? :(', 
-                    description=f"{inter.author.mention} вдруг захотел(-а) порвать брачные узы."),
-                view=DivorceButton(partner=inter.bot.get_user(dict(await inter.bot.config.DB.marries.find_one({'mate': inter.author.id}))['_id']) if await inter.bot.config.DB.marries.count_documents({"mate": inter.author.id}) != 0 else inter.bot.get_user(dict(await inter.bot.config.DB.marries.find_one({'_id': inter.author.id}))['mate']))
+    @marry_cmd.command(name='divorce', description="Развод с партнёром")
+    async def marry_divorce(self, inter: discord.Interaction):
+        if await self.is_married(inter.user, inter.client) > 0:
+            await send(
+                inter,
+                embed=await inter.client.embeds.simple(
+                    title='Вы уверены? :(',
+                    description=f"{inter.user.mention} вдруг захотел(-а) порвать брачные узы."),
+                view=DivorceButton(partner=inter.client.get_user(dict(await inter.client.config.DB.marries.find_one({'mate': inter.user.id}))['_id']) if await inter.client.config.DB.marries.count_documents({"mate": inter.user.id}) != 0 else inter.client.get_user(dict(await inter.client.config.DB.marries.find_one({'_id': inter.user.id}))['mate']))
             )
         else:
             raise CustomError("Вы и так не замужем, хихи.")
 
-    @marry_cmd.sub_command(name="marries", description="Выводит браки")
-    async def marry_marries(self, inter):
+    @marry_cmd.command(name="marries", description="Выводит браки")
+    async def marry_marries(self, inter: discord.Interaction):
         data = [
             f"`{inter.guild.get_member(i['_id']).name}` + `{inter.guild.get_member(i['mate']).name}` | <t:{round(i['time'].timestamp())}:D>"
-            async for i in inter.bot.config.DB.marries.find()
+            async for i in inter.client.config.DB.marries.find()
             if i['_id'] in [i.id for i in inter.guild.members] and i['mate'] in [i.id for i in inter.guild.members]
         ]
-        await inter.send(
-            embed=await inter.bot.embeds.simple(
-                title='Парочки, которые есть тута', 
+        await send(
+            inter,
+            embed=await inter.client.embeds.simple(
+                title='Парочки, которые есть тута',
                 description='\n'.join(data) if len(data) != 0 else "Нет парочек, получается."
             )
         )
 
 
-def setup(bot):
-    bot.add_cog(Marries(bot))
+async def setup(bot):
+    await bot.add_cog(Marries(bot))
