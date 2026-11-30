@@ -2,6 +2,7 @@ from os import environ
 from typing import Union
 
 import discord
+from discord import app_commands
 from discord.ext import commands
 import wavelink
 from dotenv import load_dotenv
@@ -52,17 +53,17 @@ class TestMusic(commands.Cog, name="тест музыки", description="Тес�
 
     async def play_command_callback(
         self,
-        context: Union[commands.Context, discord.Interaction], *,
+        context: discord.Interaction, *,
         track: Union[
             wavelink.YouTubeMusicTrack,
             wavelink.YouTubePlaylist,
             wavelink.YouTubeTrack
         ]
     ):
-        if not context.voice_client:
-            voice_client: wavelink.Player = await context.author.voice.channel.connect(cls=wavelink.Player)
+        if not context.guild.voice_client:
+            voice_client: wavelink.Player = await context.user.voice.channel.connect(cls=wavelink.Player)
         else:
-            voice_client = context.voice_client
+            voice_client = context.guild.voice_client
 
         match track:
             case wavelink.YouTubeTrack:
@@ -72,11 +73,13 @@ class TestMusic(commands.Cog, name="тест музыки", description="Тес�
             case wavelink.YouTubeMusicTrack:
                 options = [discord.SelectOption(label=f"{i.title} - {i.author}") for i in wavelink.YouTubeMusicTrack.search(track)]
 
-        await context.send(view=...)
+        await context.response.send_message(view=...)  # TODO: прототип, view ещё не готов
 
-    @commands.command(name="t-play", description="Послушать песенку, там, да..", usage="<трек>")
-    async def music_play_command(self, ctx: commands.Context, *, search: Union[wavelink.YouTubeMusicTrack, wavelink.YouTubePlaylist, wavelink.YouTubeTrack]):
-        await self.play_command_callback(context=ctx, track=search)
+    @app_commands.command(name="t-play", description="Послушать песенку, там, да..")
+    @app_commands.describe(search="Трек")
+    @app_commands.guild_only()
+    async def music_play_command(self, inter: discord.Interaction, search: str):
+        await self.play_command_callback(context=inter, track=search)
 
 
 async def setup(bot: commands.Bot):

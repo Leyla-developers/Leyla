@@ -8,7 +8,7 @@ from contextlib import suppress
 import discord
 import lavalink
 import humanize
-from discord import SelectOption
+from discord import SelectOption, app_commands
 from discord.ext import commands
 
 from Tools.exceptions import CustomError
@@ -50,9 +50,9 @@ class LavalinkVoiceClient(discord.VoiceProtocol):
         await self.lavalink.voice_update_handler(lavalink_data)
 
     async def connect(
-        self, *, 
-        timeout: float, 
-        reconnect: bool, 
+        self, *,
+        timeout: float,
+        reconnect: bool,
         self_deaf: bool = False,
         self_mute: bool = False
     ) -> None:
@@ -274,38 +274,32 @@ class Music(commands.Cog, name="музыка", description="Всякие ком�
     async def cog_unload(self):
         self.bot.lavalink._event_hooks.clear()
 
-    async def cog_before_invoke(self, ctx):
-        guild_check = ctx.guild is not None
+    async def ensure_voice(self, inter: discord.Interaction):
+        # Раньше вызывалось из cog_before_invoke; у слэш-команд такого хука нет,
+        # поэтому каждая команда вызывает проверку сама
+        player = self.bot.lavalink.player_manager.create(inter.guild.id)
+        should_connect = inter.command.name in ('play',)
 
-        if guild_check:
-            await self.ensure_voice(ctx)
-
-        return guild_check
-
-    async def ensure_voice(self, ctx):
-        player = self.bot.lavalink.player_manager.create(ctx.guild.id)
-        should_connect = ctx.command.name in ('play',)
-
-        if not ctx.author.voice or not ctx.author.voice.channel:
+        if not inter.user.voice or not inter.user.voice.channel:
             raise CustomError('Сначала войди в ме... В голосовой канал!')
 
         if not player.is_connected:
             if not should_connect:
                 raise CustomError('Не подключено ничего')
 
-            permissions = ctx.author.voice.channel.permissions_for(ctx.me)
+            permissions = inter.user.voice.channel.permissions_for(inter.guild.me)
 
             if not permissions.connect or not permissions.speak:
-                raise commands.BotMissingPermissions(['connect'])
+                raise app_commands.BotMissingPermissions(['connect'])
 
-            player.store('channel', ctx.channel.id)
+            player.store('channel', inter.channel.id)
 
             with suppress(Exception):
-                await ctx.author.voice.channel.connect(cls=LavalinkVoiceClient)
+                await inter.user.voice.channel.connect(cls=LavalinkVoiceClient)
 
         else:
-            if int(player.channel_id) != ctx.author.voice.channel.id:
-                raise commands.CommandInvokeError('Вам нужно зайти в мой голосовой канал!')
+            if int(player.channel_id) != inter.user.voice.channel.id:
+                raise CustomError('Вам нужно зайти в мой голосовой канал!')
 
     async def track_hook(self, event):
         if isinstance(event, lavalink.events.QueueEndEvent):
@@ -327,9 +321,14 @@ class Music(commands.Cog, name="музыка", description="Всякие ком�
                     await player.stop()
                     await vc.disconnect(force=True)
 
-    @commands.command(name='play', description="Спою... Точнее, включу песню, которую вы попросите :р", usage="play <Название песни>")
-    async def music_play(self, ctx, *, query: str):
-        player = self.bot.lavalink.player_manager.get(ctx.guild.id)
+    @app_commands.command(name='play', description="Спою... Точнее, включу песню, которую вы попросите :р")
+    @app_commands.describe(query="Название песни или ссылка")
+    @app_commands.guild_only()
+    async def music_play(self, inter: discord.Interaction, query: str):
+        # Поиск трека может занять больше 3 секунд — откладываем ответ
+        await inter.response.defer()
+        await self.ensure_voice(inter)
+        player = self.bot.lavalink.player_manager.get(inter.guild.id)
         query = query.strip('<>')
         pattern = r'^((?:https?:)?\/\/)?((?:www|m)\.)?((?:youtube(-nocookie)?\.com|youtu.be))(\/(?:[\w\-]+\?v=|embed\/|v\/)?)([\w\-]+)(\S+)?$'
 
@@ -339,25 +338,25 @@ class Music(commands.Cog, name="музыка", description="Всякие ком�
         results = await player.node.get_tracks(query)
 
         if not results or not results['tracks']:
-            return await ctx.send('Я ничего не нашла(')
+            return await send(inter, 'Я ничего не нашла(')
         else:
             if results['loadType'] == 'PLAYLIST_LOADED':
                 tracks = results['tracks']
 
                 for track in tracks:
-                    player.add(requester=ctx.author.id, track=track)
+                    player.add(requester=inter.user.id, track=track)
 
-                await ctx.reply(f'Плейлист **{results["playlistInfo"]["name"]}** добавлен в очередь\nКоличество песен: **{len(tracks)}**', view=MusicButtons(player, ctx.author))
-                
+                await send(inter, f'Плейлист **{results["playlistInfo"]["name"]}** добавлен в очередь\nКоличество песен: **{len(tracks)}**', view=MusicButtons(player, inter.user))
+
                 if not player.is_playing:
                     await player.play()
-    
+
             elif re.match(pattern, query):
                 track = results['tracks'][0]
-                player.add(requester=ctx.author.id, track=track)
+                player.add(requester=inter.user.id, track=track)
 
-                await ctx.reply(f'Трек **{track["info"]["author"]} - {track["info"]["title"]}** добавлен в очередь', view=MusicButtons(player, ctx.author))
-                
+                await send(inter, f'Трек **{track["info"]["author"]} - {track["info"]["title"]}** добавлен в очередь', view=MusicButtons(player, inter.user))
+
                 if not player.is_playing:
                     await player.play()
             else:
@@ -367,8 +366,8 @@ class Music(commands.Cog, name="музыка", description="Всякие ком�
                 for i in list(dict.fromkeys(songs_list)):
                     data.append(SelectOption(label=f"{i[:50]}..." if len(i) > 50 else i))
 
-                components = Views(query, self.bot, ctx.author, data[:25])
-                message = await ctx.send(view=components)
+                components = Views(query, self.bot, inter.user, data[:25])
+                message = await inter.followup.send(view=components, wait=True)
 
                 try:
                     # В discord.py нет события button_click — ждём нажатие кнопки через событие interaction
@@ -382,8 +381,8 @@ class Music(commands.Cog, name="музыка", description="Всякие ком�
                         await off_inter.response.defer()
 
                     if not player.is_playing:
-                        await ctx.voice_client.disconnect(force=True)
-                    await message.edit(content=f'{ctx.author.mention} отказался(-ась) включать трек', view=None)
+                        await inter.guild.voice_client.disconnect(force=True)
+                    await message.edit(content=f'{inter.user.mention} отказался(-ась) включать трек', view=None)
                 except asyncio.TimeoutError:
                     with suppress(AttributeError):
                         if not player.is_playing:
@@ -394,9 +393,12 @@ class Music(commands.Cog, name="музыка", description="Всякие ком�
                             await message.edit(view=components)
 
 
-    @commands.command(name='queue', description="Вывод очереди песен")
-    async def music_queue(self, ctx, page: int = 1):
-        player = self.bot.lavalink.player_manager.get(ctx.guild.id)
+    @app_commands.command(name='queue', description="Вывод очереди песен")
+    @app_commands.describe(page="Страница")
+    @app_commands.guild_only()
+    async def music_queue(self, inter: discord.Interaction, page: int = 1):
+        await self.ensure_voice(inter)
+        player = self.bot.lavalink.player_manager.get(inter.guild.id)
         items_per_page = 10
         pages = math.ceil(len(player.queue) / items_per_page)
 
@@ -411,20 +413,22 @@ class Music(commands.Cog, name="музыка", description="Всякие ком�
         embed = await self.bot.embeds.simple(
             title=f"Очередь песен — {len(player.queue)}",
             description=queue_list if player.queue else "В очереди нет песен, *буп*",
-            footer={"text": f"Страница: {page}/{pages}", "icon_url": ctx.author.display_avatar.url}
+            footer={"text": f"Страница: {page}/{pages}", "icon_url": inter.user.display_avatar.url}
         )
-        await ctx.reply(embed=embed)
+        await send(inter, embed=embed)
 
-    @commands.command(name='current', description="Показать, какая играет сейчас песня")
-    async def music_current(self, ctx):
-        song = self.bot.lavalink.player_manager.get(ctx.guild.id).current
+    @app_commands.command(name='current', description="Показать, какая играет сейчас песня")
+    @app_commands.guild_only()
+    async def music_current(self, inter: discord.Interaction):
+        await self.ensure_voice(inter)
+        song = self.bot.lavalink.player_manager.get(inter.guild.id).current
         embed = await self.bot.embeds.simple(
-            title=song.title, 
-            url=song.uri, 
+            title=song.title,
+            url=song.uri,
             description=f'Длительность: {humanize.naturaldelta(timedelta(milliseconds=song.duration))} | Автор: {song.author}'
         )
-        await ctx.reply(embed=embed)
-        
+        await send(inter, embed=embed)
+
 
 async def setup(bot):
     await bot.add_cog(Music(bot))

@@ -4,10 +4,12 @@ import asyncio
 import re
 import random
 from datetime import datetime
+from typing import Optional
 from contextlib import suppress
 
 import discord
 import psutil
+from discord import app_commands
 from discord.ext import commands
 
 from core.classes.another_embeds import Field, Footer
@@ -36,7 +38,7 @@ class ProfileMenu(discord.ui.Select):
         }
 
         db = inter.client.config.DB.gender
-        
+
         if self.user.id == inter.user.id:
             if await db.count_documents({"_id": inter.user.id}) > 0:
                 await db.update_one({"_id": inter.user.id}, {"$set": {"gender": ru_to_eng[self.values[0]]}})
@@ -55,26 +57,24 @@ class MessageUtilities(commands.Cog, name='утилиты', description="Вся�
 
     COG_EMOJI = '🔧'
 
-    async def message_reference_author(self, ctx, message_id: int):
-        data = await ctx.channel.fetch_message(message_id)
-        return data.author
 
-
-    @commands.command(name="afk", description="Встали в афк? Ну ладно, подождём.", usage='afk [Причина]')
-    async def message_utilities_afk_command(self, inter, *, reason: str = None):
-        if await self.bot.config.DB.afk.count_documents({"guild": inter.guild.id, "member": inter.author.id}) == 0:
-            await self.bot.config.DB.afk.insert_one({"guild": inter.guild.id, "member": inter.author.id,
+    @app_commands.command(name="afk", description="Встали в афк? Ну ладно, подождём.")
+    @app_commands.describe(reason="Причина")
+    async def message_utilities_afk_command(self, inter: discord.Interaction, reason: Optional[str] = None):
+        if await self.bot.config.DB.afk.count_documents({"guild": inter.guild.id, "member": inter.user.id}) == 0:
+            await self.bot.config.DB.afk.insert_one({"guild": inter.guild.id, "member": inter.user.id,
                                                      "reason": reason if reason else "Без причины",
                                                      "time": datetime.now()})
 
-        await inter.send(
+        await send(
+            inter,
             embed=await self.bot.embeds.simple(
                 description=f"Я поставила вас в список AFK, ждём вашего возвращения :relaxed:\nПричина: {reason if reason else 'Без причины'}"
             )
         )
 
-    @commands.command(name="stats", description="Статистика бота")
-    async def message_utilities_stats(self, ctx):
+    @app_commands.command(name="stats", description="Статистика бота")
+    async def message_utilities_stats(self, inter: discord.Interaction):
         shard_names = {
             '0': 'Стелла',
             '1': 'Кристина',
@@ -94,7 +94,7 @@ class MessageUtilities(commands.Cog, name='утилиты', description="Вся�
             f"Язык программирования: **Python {platform.python_version()}**"
         )
         other_info = (
-            f"Мой ID: **{ctx.me.id}**",
+            f"Мой ID: **{self.bot.user.id}**",
             f"Количество слэш команд: **{len(self.bot.tree.get_commands())}**",
             f"Количество обычных команд: **{len([i for i in self.bot.commands if not i.name == 'jishaku' and not i.name == 'justify'])}**",
             f"Задержка: **{round(self.bot.latency*1000, 2)}ms**",
@@ -103,7 +103,7 @@ class MessageUtilities(commands.Cog, name='утилиты', description="Вся�
             f"Кластеров: **{len(self.bot.shards)}**",
         )
         embed = await self.bot.embeds.simple(
-            title=f"Моя статистика и информация обо мне | Кластер сервера: {shard_names[str(ctx.guild.shard_id)]}",
+            title=f"Моя статистика и информация обо мне | Кластер сервера: {shard_names.get(str(inter.guild.shard_id), inter.guild.shard_id) if inter.guild else '—'}",
             description=f"Время, сколько я работаю - <t:{round(self.bot.uptime.timestamp())}:R> - ||спасите... ***моргнула 3 раза***||",
             url="https://leylabot.ml/",
             fields=[
@@ -111,16 +111,17 @@ class MessageUtilities(commands.Cog, name='утилиты', description="Вся�
                 {"name": "Информация про меня", "value": '\n'.join(about_me_info), "inline": True},
                 {"name": "Всё прочее", "value": '\n'.join(other_info), "inline": True}
             ],
-            footer={"text": f"Мой создатель: {', '.join([updated_username(self.bot.get_user(i)) for i in self.bot.owner_ids])}", "icon_url": ctx.me.avatar.url}
+            footer={"text": f"Мой создатель: {', '.join([updated_username(self.bot.get_user(i)) for i in self.bot.owner_ids])}", "icon_url": self.bot.user.display_avatar.url}
         )
 
-        await ctx.reply(embed=embed)
+        await send(inter, embed=embed)
 
-    @commands.command(name="profile", description="Информация о вас во мне, как бы странно это не звучало", usage="profile <Пользователь>")
-    async def message_utilities_profile(self, ctx, _user: discord.User = None):
-        user = _user if _user else await self.message_reference_author(ctx, ctx.message.reference.message_id if ctx.message.reference else ctx.message.id)
+    @app_commands.command(name="profile", description="Информация о вас во мне, как бы странно это не звучало")
+    @app_commands.describe(user="Пользователь (по умолчанию — вы)")
+    async def message_utilities_profile(self, inter: discord.Interaction, user: Optional[discord.User] = None):
+        user = user or inter.user
 
-        if ctx.author.id == user.id:
+        if inter.user.id == user.id:
             view = discord.ui.View()
 
             view.add_item(discord.ui.Button(label='Указать биографию', style=discord.ButtonStyle.blurple, custom_id='bio_btn'))
@@ -128,7 +129,7 @@ class MessageUtilities(commands.Cog, name='утилиты', description="Вся�
             view.add_item(ProfileMenu(user=user))
 
         warns_count = await self.bot.config.DB.warns.count_documents({"member": user.id})
-        warns_guild_count = await self.bot.config.DB.warns.count_documents({"guild": ctx.guild.id, "member": user.id})
+        warns_guild_count = await self.bot.config.DB.warns.count_documents({"guild": inter.guild.id, "member": user.id})
 
         gender = {
             'male': "Мужской",
@@ -153,10 +154,10 @@ class MessageUtilities(commands.Cog, name='утилиты', description="Вся�
             badge_data = ' '.join(dict(await self.bot.config.DB.badges.find_one({"_id": user.id}))['badges'])
         else:
             badge_data = 'Значков нет'
-        
-        level_data = await self.bot.config.DB.levels.find_one({"guild": ctx.guild.id, "member": user.id})
 
-        if await self.bot.config.DB.levels.find_one({"_id": ctx.guild.id}):
+        level_data = await self.bot.config.DB.levels.find_one({"guild": inter.guild.id, "member": user.id})
+
+        if await self.bot.config.DB.levels.find_one({"_id": inter.guild.id}):
             if user.bot:
                 levels = 'У ботов нет рангов('
             else:
@@ -166,8 +167,8 @@ class MessageUtilities(commands.Cog, name='утилиты', description="Вся�
 
         bio_and_age = lambda x: self.bot.config.DB.get_collection(x)
 
-        if await bio_and_age('bio').count_documents({"guild": ctx.guild.id, "member": user.id}) > 0:
-            data = await bio_and_age('bio').find_one({"guild": ctx.guild.id, "member": user.id})
+        if await bio_and_age('bio').count_documents({"guild": inter.guild.id, "member": user.id}) > 0:
+            data = await bio_and_age('bio').find_one({"guild": inter.guild.id, "member": user.id})
             bio = data['bio']
         else:
             bio = 'Биография не указана'
@@ -184,7 +185,7 @@ class MessageUtilities(commands.Cog, name='утилиты', description="Вся�
             description=bio,
             thumbnail=user.display_avatar.url,
             footer=Footer(
-                text='Всё защищено, правда-правда!', 
+                text='Всё защищено, правда-правда!',
                 icon_url=self.bot.user.avatar.url
             )
         )
@@ -198,9 +199,10 @@ class MessageUtilities(commands.Cog, name='утилиты', description="Вся�
 
         if badge_data != 'Значков нет':
             embed.field(name='Значки', value=badge_data, inline=True)
-        
-        if ctx.author.id == user.id:
-            message = await ctx.send(
+
+        if inter.user.id == user.id:
+            await send(
+                inter,
                 embed=embed.start(),
                 view=view
             )
@@ -211,10 +213,10 @@ class MessageUtilities(commands.Cog, name='утилиты', description="Вся�
             view.children[1].disabled = True # type: ignore
             view.children[2].disabled = True # type: ignore
 
-            await message.edit(view=view)
+            await inter.edit_original_response(view=view)
         else:
-            await ctx.send(embed=embed.start())
-        
+            await send(inter, embed=embed.start())
+
 
     @commands.Cog.listener()
     async def on_interaction(self, inter: discord.Interaction):
@@ -246,7 +248,7 @@ class MessageUtilities(commands.Cog, name='утилиты', description="Вся�
 
             with suppress((ValueError, asyncio.TimeoutError)):
                 age_msg = await self.bot.wait_for('message', check=lambda x: x.author.id == inter.user.id and isinstance(int(x.content), int), timeout=60)
-                
+
                 if int(age_msg.content) < 13:
                     await send(inter, 'В смысле ты младше 13? Что ты тут делаешь?')
                 elif int(age_msg.content) >= 120:
@@ -256,29 +258,31 @@ class MessageUtilities(commands.Cog, name='утилиты', description="Вся�
                         await self.bot.config.DB.age.insert_one({"_id": inter.user.id, "age": age_msg.content})
                     else:
                         await self.bot.config.DB.age.update_one({"_id": inter.user.id}, {"$set": {"age": age_msg.content}})
-                        
+
                     await age_msg.add_reaction('✅')
-        
-    @commands.command(name='joke', description='Не смешно. Не смеёмся')
-    async def message_utilities_joke(self, ctx):
+
+    @app_commands.command(name='joke', description='Не смешно. Не смеёмся')
+    async def message_utilities_joke(self, inter: discord.Interaction):
+        await inter.response.defer()
         response = await self.bot.session.get(f'https://millionstatusov.ru/umor/page-{random.randint(1, 523)}.html')
         data = await response.read()
 
         data = data.decode('utf-8')
         quote = random.choice([i.strip() for i in re.findall(r'(?s)class="(?:t0|cont_text)">(.*?)<', data)])
 
-        await ctx.reply(quote)
+        await send(inter, quote)
 
-    @commands.command(
-        name="idea", 
-        description="Предложить идею, которая придёт на [сервер поддержки](https://discord.gg/43zapTjgvm)",
-        usage="idea <Само сообщение>"
+    @app_commands.command(
+        name="idea",
+        description="Предложить идею, которая придёт на сервер поддержки"
     )
-    async def message_utilities_idea(self, ctx, *, text: str):
+    @app_commands.describe(text="Сама идея")
+    async def message_utilities_idea(self, inter: discord.Interaction, text: str):
         channel = self.bot.get_channel(864408517237800980)
-        message = await channel.send(f'Пришла новая идея от: **{ctx.author.name}**\nС сервера: **{ctx.guild.name}**\n\nСама идея: {text}')
+        message = await channel.send(f'Пришла новая идея от: **{inter.user.name}**\nС сервера: **{inter.guild.name if inter.guild else "ЛС"}**\n\nСама идея: {text}')
         await message.add_reaction('👍')
         await message.add_reaction('👎')
+        await send(inter, 'Идея отправлена на [сервер поддержки](https://discord.gg/43zapTjgvm), спасибо!', ephemeral=True)
 
 
 async def setup(bot):

@@ -4,7 +4,6 @@ import discord
 from dotenv import load_dotenv
 
 from core import Leyla
-from Tools.help import LeylaHelp
 
 load_dotenv()
 
@@ -21,6 +20,6 @@ bot = Leyla(
     status=discord.Status.online,
     intents=discord.Intents.all(),
     enable_debug_events=True,
-    help_command=LeylaHelp(),
+    help_command=None,  # справка — слэш-команда /help
 )
 bot.run(environ.get("TOKEN"))
