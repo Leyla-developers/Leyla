@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from leyla.core import Leyla  # noqa: E402
+from leyla.core import Leyla
 
 load_dotenv()
 

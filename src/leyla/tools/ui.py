@@ -40,15 +40,12 @@ __all__ = [
     "text_display",
 ]
 
-#: Акцентный цвет всех сообщений бота (Container accent).
 ACCENT_COLOR = 0xA8A6F0
 
 USE_CONTAINER = True
 
-#: Реклама под сообщениями: центральный выключатель (в будущем — по подписке).
 ADVERTISE = True
 
-#: Поставщик баннеров; подключается ботом (см. services.ads) через set_ad_source.
 _ad_source: Callable[[], Any] | None = None
 
 
@@ -62,6 +59,7 @@ def _ad_banner() -> Any:
     if _ad_source is None:
         return None
     return _ad_source()
+
 
 def _spacing(spacing: str | discord.SeparatorSpacing) -> discord.SeparatorSpacing:
     if isinstance(spacing, str):
@@ -106,9 +104,7 @@ def section(*children: _Component, accessory: str | ui.Item[Any], **kwargs: Any)
     """Текст с аксессуаром справа (thumbnail-картинка или кнопка)."""
     if isinstance(accessory, str):
         accessory = ui.Thumbnail(accessory)
-    block: ui.Section[Any] = ui.Section(
-        *(_wrap(child) for child in children), accessory=accessory, **kwargs
-    )
+    block: ui.Section[Any] = ui.Section(*(_wrap(child) for child in children), accessory=accessory, **kwargs)
     return block
 
 
@@ -132,6 +128,7 @@ def footer_display(text: str) -> ui.TextDisplay[Any]:
     """Подвал сообщения мелким шрифтом."""
     return text_display(f"-# {text}")
 
+
 def interactive_rows(view: _AnyView) -> list[ui.ActionRow[Any]]:
     """Кнопки/селекты классического view, свёрнутые в ActionRow-ы.
 
@@ -148,6 +145,8 @@ def interactive_rows(view: _AnyView) -> list[ui.ActionRow[Any]]:
 
 def _wrap(block: _Component) -> _Item:
     return text_display(block) if isinstance(block, str) else block
+
+
 def _field_text(field: Field) -> str:
     """Поле сообщения: mapping с ключами name/value или кортеж (name, value)."""
     if isinstance(field, Mapping):
@@ -214,7 +213,6 @@ def message(
         parts.append(separator())
         parts.extend(text_display(_field_text(field)) for field in fields)
 
-    # message([...]) — список компонентов целиком
     flat: list[_Component] = []
     if blocks and isinstance(blocks[0], (list, tuple)):
         flat.extend(blocks[0])
@@ -245,7 +243,7 @@ def message(
     else:
         for part in parts:
             layout.add_item(part)
-        # кнопка рекламодателя — только в бескарточном стиле
+
         if banner is not None and banner.cta_link and banner.cta_text:
             button: discord.ui.Button[discord.ui.View] = discord.ui.Button(
                 style=discord.ButtonStyle.link, url=banner.cta_link, label=banner.cta_text
