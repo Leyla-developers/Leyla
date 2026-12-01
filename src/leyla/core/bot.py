@@ -9,6 +9,7 @@ from discord.ext import commands
 from logg import Logger
 
 from leyla.config import Config
+from leyla.core.classes import Embeds, LeylaTasks
 from leyla.services.ads import Ads
 from leyla.tools import ui
 

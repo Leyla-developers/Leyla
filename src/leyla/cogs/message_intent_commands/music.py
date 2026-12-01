@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING, Any, cast
 
 import discord
 import humanize
+import lavalink
 from discord import SelectOption, app_commands
 from discord.ext import commands
 from discord.types.voice import GuildVoiceState, VoiceServerUpdate
 
-import lavalink
 from leyla.tools.exceptions import CustomError
 from leyla.tools.interactions import send
 from leyla.tools.ui import message as ui_message
