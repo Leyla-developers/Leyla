@@ -23,6 +23,23 @@ ___
 ___
 ### Other info
 
-> Language: [`Python 3.10.4`](https://python.org)
+> Language: [`Python 3.10`](https://python.org)
 
 > Library: [`discord.py`](https://pypi.org/project/discord.py/)
+
+> Package manager: [`uv`](https://docs.astral.sh/uv/)
+___
+### Installation & run
+
+```bash
+cp .env.example .env         # fill in the Discord bot TOKEN
+podman compose up -d         # local MongoDB (docker compose works too)
+uv sync                      # create .venv and install dependencies from uv.lock
+uv run leyla                 # run the bot (src-layout package)
+```
+
+### Checks
+
+```bash
+uv run nox                   # ruff + basedpyright (strict)
+```

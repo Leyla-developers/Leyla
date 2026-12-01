@@ -1,0 +1,15 @@
+.git
+.venv
+__pycache__
+*.pyc
+.env
+dist
+compose.yaml
+.github
+noxfile.py
+resized_image.png
+runtime.txt
+config.ini
+AGENTS.md
+CLAUDE.md
+lavalink

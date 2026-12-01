@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, Mapping, Optional, Union
+from collections.abc import Iterable, Mapping
+from typing import Any, cast
 
 from .models import Placement, PlacementContent
 
-__all__ = ["insert_native_ad", "sanitize_headers", "SENSITIVE_HEADERS"]
+__all__ = ["SENSITIVE_HEADERS", "insert_native_ad", "sanitize_headers"]
 
 #: Заголовки, которые нельзя пересылать в ``user_metadata.headers``
 #: (см. раздел «Баннерная реклама» документации).
@@ -29,7 +30,7 @@ SENSITIVE_HEADERS = frozenset(
 _SENSITIVE_MARKERS = ("token", "secret", "api-key", "apikey", "password", "session")
 
 
-def insert_native_ad(answer: str, placement: Union[Placement, PlacementContent, Mapping[str, Any]]) -> str:
+def insert_native_ad(answer: str, placement: Placement | PlacementContent | Mapping[str, Any]) -> str:
     """Вставить markdown-рекламу в ответ модели по ``insert_index``.
 
     Повторяет эталонную реализацию из документации:
@@ -44,11 +45,13 @@ def insert_native_ad(answer: str, placement: Union[Placement, PlacementContent, 
     elif isinstance(placement, PlacementContent):
         index, ad_text = placement.insert_index, placement.content
     else:
-        inner = placement.get("content", placement)
+        raw = placement
+        inner = raw.get("content", raw)
         if isinstance(inner, Mapping):
-            index, ad_text = inner.get("insert_index"), inner.get("content")
+            inner_map = cast("Mapping[str, Any]", inner)
+            index, ad_text = inner_map.get("insert_index"), inner_map.get("content")
         else:
-            index, ad_text = placement.get("insert_index"), inner
+            index, ad_text = raw.get("insert_index"), inner
 
     if ad_text is None or index is None:
         raise ValueError("У вставки нет insert_index/content — это не native-text-ad?")
@@ -57,10 +60,10 @@ def insert_native_ad(answer: str, placement: Union[Placement, PlacementContent, 
 
 
 def sanitize_headers(
-    headers: Union[Mapping[str, str], Iterable[tuple]],
+    headers: Mapping[str, str] | Iterable[tuple[str, str]],
     *,
-    extra_blocked: Optional[Iterable[str]] = None,
-) -> Dict[str, str]:
+    extra_blocked: Iterable[str] | None = None,
+) -> dict[str, str]:
     """Отфильтровать заголовки входящего запроса браузера для ``user_metadata.headers``.
 
     Убирает Cookie, Authorization, Proxy-Authorization, Auth, API-ключи, токены
@@ -70,9 +73,13 @@ def sanitize_headers(
     if extra_blocked:
         blocked.update(h.lower() for h in extra_blocked)
 
-    items = headers.items() if isinstance(headers, Mapping) else headers
-    result: Dict[str, str] = {}
-    for name, value in items:
+    if isinstance(headers, Mapping):
+        source = cast("Mapping[str, str]", headers)
+        pairs = list(source.items())
+    else:
+        pairs = list(headers)
+    result: dict[str, str] = {}
+    for name, value in pairs:
         key = str(name).lower()
         if key in blocked or any(marker in key for marker in _SENSITIVE_MARKERS):
             continue

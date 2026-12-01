@@ -1,42 +1,25 @@
-"""Иерархия исключений клиента Gradius.
-
-GradiusError
-├── GradiusConfigError          — неверная конфигурация клиента (нет ключа и т.п.)
-├── APIConnectionError          — сетевая ошибка, ответа от сервера нет
-│   └── APITimeoutError         — истёк таймаут
-├── InvalidResponseError        — сервер вернул не-JSON или неожиданную структуру
-└── APIStatusError              — сервер ответил HTTP 4xx/5xx
-    ├── AuthenticationError     — 401: ключ отсутствует или не найден
-    ├── BadRequestError         — прочие 4xx (контракт query/body нарушен)
-    │   ├── PermissionDeniedError  — 403
-    │   ├── NotFoundError          — 404
-    │   ├── UnprocessableEntityError — 422
-    │   └── RateLimitError         — 429
-    └── ServerError             — 5xx
-
-Важно: отсутствие рекламы (no-ad) — НЕ ошибка, исключение для него не бросается.
-"""
+"""Иерархия исключений клиента Gradius."""
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, cast
 
-import httpx
+import aiohttp
 
 __all__ = [
-    "GradiusError",
-    "GradiusConfigError",
     "APIConnectionError",
-    "APITimeoutError",
-    "InvalidResponseError",
     "APIStatusError",
+    "APITimeoutError",
     "AuthenticationError",
     "BadRequestError",
-    "PermissionDeniedError",
+    "GradiusConfigError",
+    "GradiusError",
+    "InvalidResponseError",
     "NotFoundError",
-    "UnprocessableEntityError",
+    "PermissionDeniedError",
     "RateLimitError",
     "ServerError",
+    "UnprocessableEntityError",
 ]
 
 
@@ -51,7 +34,7 @@ class GradiusConfigError(GradiusError):
 class APIConnectionError(GradiusError):
     """Не удалось получить ответ от API (сеть, DNS, TLS и т.п.)."""
 
-    def __init__(self, message: str, *, request: Optional[httpx.Request] = None) -> None:
+    def __init__(self, message: str, *, request: Any = None) -> None:
         super().__init__(message)
         self.request = request
 
@@ -63,7 +46,7 @@ class APITimeoutError(APIConnectionError):
 class InvalidResponseError(GradiusError):
     """Ответ API не удалось разобрать (не JSON или неожиданная структура)."""
 
-    def __init__(self, message: str, *, response: Optional[httpx.Response] = None) -> None:
+    def __init__(self, message: str, *, response: aiohttp.ClientResponse | None = None) -> None:
         super().__init__(message)
         self.response = response
 
@@ -71,14 +54,14 @@ class InvalidResponseError(GradiusError):
 class APIStatusError(GradiusError):
     """API вернул HTTP-статус >= 400."""
 
-    def __init__(self, message: str, *, response: httpx.Response, body: Any = None) -> None:
+    def __init__(self, message: str, *, response: aiohttp.ClientResponse, body: Any = None) -> None:
         super().__init__(message)
         self.response = response
-        self.status_code = response.status_code
+        self.status_code = response.status
         self.body = body
 
     @property
-    def request_id(self) -> Optional[str]:
+    def request_id(self) -> str | None:
         return self.response.headers.get("x-request-id")
 
 
@@ -119,30 +102,29 @@ _STATUS_MAP = {
 }
 
 
-def error_from_response(response: httpx.Response) -> APIStatusError:
+async def error_from_response(response: aiohttp.ClientResponse) -> APIStatusError:
     """Построить подходящее исключение по HTTP-ответу."""
     try:
-        body: Any = response.json()
-    except ValueError:
-        body = response.text or None
+        body: Any = await response.json()
+    except (ValueError, aiohttp.ContentTypeError):
+        body = await response.text() or None
 
     detail = None
     if isinstance(body, dict):
-        detail = body.get("detail") or body.get("message") or body.get("error")
+        detail_map = cast("dict[str, Any]", body)
+        detail = detail_map.get("detail") or detail_map.get("message") or detail_map.get("error")
     elif isinstance(body, str):
         detail = body[:500]
 
-    message = f"Gradius API error {response.status_code}"
+    message = f"Gradius API error {response.status}"
     if detail:
         message += f": {detail}"
 
-    status = response.status_code
+    status = response.status
     if status in _STATUS_MAP:
         cls = _STATUS_MAP[status]
     elif status >= 500:
         cls = ServerError
-    elif status >= 400:
+    else:
         cls = BadRequestError
-    else:  # pragma: no cover - вызывается только для >= 400
-        cls = APIStatusError
     return cls(message, response=response, body=body)

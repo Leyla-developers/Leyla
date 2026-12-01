@@ -1,7 +1,8 @@
 import json
-from typing import Any, Callable, List, Optional
+from collections.abc import Callable, Mapping
+from typing import Any
+from urllib.parse import urlparse
 
-import httpx
 import pytest
 
 TEST_KEY = "test-key-not-real"
@@ -40,31 +41,87 @@ DIALOGUE_AD = [
 ]
 
 
+class FakeURL:
+    def __init__(self, url: str, params: Mapping[str, str]) -> None:
+        self.params = dict(params)
+        self.path = urlparse(url).path
+
+
+class FakeRequest:
+    def __init__(self, url: str, headers: Mapping[str, str], params: Mapping[str, str], body: str | None) -> None:
+        self.url = FakeURL(url, params)
+        self.headers = dict(headers)
+        self.content = body
+
+
+class FakeResponse:
+    def __init__(self, status: int, json_body: Any = None, text: str | None = None) -> None:
+        self.status = status
+        self._json = json_body
+        self._text = text if text is not None else (json.dumps(json_body) if json_body is not None else "")
+        self.headers: dict[str, str] = {}
+
+    async def json(self) -> Any:
+        if self._json is None:
+            raise ValueError("no json body")
+        return self._json
+
+    async def text(self) -> str:
+        return self._text
+
+
+class _PostContext:
+    def __init__(self, response: FakeResponse) -> None:
+        self._response = response
+
+    async def __aenter__(self) -> FakeResponse:
+        return self._response
+
+    async def __aexit__(self, *exc: Any) -> None:
+        return None
+
+
+class FakeSession:
+    """Мок ``aiohttp.ClientSession``: отдаёт заранее заданные ответы и запоминает запросы."""
+
+    def __init__(self, recorder: "Recorder") -> None:
+        self._recorder = recorder
+        self.closed = False
+
+    def post(self, url: str, *, headers: Mapping[str, str] | None = None, **kwargs: Any) -> _PostContext:
+        params = kwargs.get("params") or {}
+        body = json.dumps(kwargs["json"]) if kwargs.get("json") is not None else None
+        request = FakeRequest(url, headers or {}, params, body)
+        self._recorder.requests.append(request)
+        return _PostContext(self._recorder.handler(request))
+
+    async def close(self) -> None:
+        self.closed = True
+
+
 class Recorder:
-    """Мок-транспорт httpx: отдаёт заранее заданные ответы и запоминает запросы."""
-
     def __init__(self) -> None:
-        self.requests: List[httpx.Request] = []
-        self.handler: Callable[[httpx.Request], httpx.Response] = lambda r: httpx.Response(200, json=NO_AD_RESPONSE)
+        self.requests: list[FakeRequest] = []
+        self.sessions: list[FakeSession] = []
+        self.handler: Callable[[FakeRequest], FakeResponse] = lambda r: FakeResponse(200, json_body=NO_AD_RESPONSE)
 
-    def respond(self, status: int = 200, json_body: Any = None, *, text: Optional[str] = None) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            if text is not None:
-                return httpx.Response(status, text=text)
-            return httpx.Response(status, json=json_body)
+    def respond(self, status: int = 200, json_body: Any = None, *, text: str | None = None) -> None:
+        def handler(request: FakeRequest) -> FakeResponse:
+            return FakeResponse(status, json_body=json_body, text=text)
 
         self.handler = handler
 
-    def __call__(self, request: httpx.Request) -> httpx.Response:
-        self.requests.append(request)
-        return self.handler(request)
+    def make_session(self) -> FakeSession:
+        session = FakeSession(self)
+        self.sessions.append(session)
+        return session
 
     @property
-    def last(self) -> httpx.Request:
+    def last(self) -> FakeRequest:
         return self.requests[-1]
 
     def last_json(self) -> Any:
-        return json.loads(self.last.content)
+        return json.loads(self.last.content or "null")
 
 
 @pytest.fixture
@@ -73,21 +130,14 @@ def recorder() -> Recorder:
 
 
 @pytest.fixture
-def client(recorder):
+def make_client(recorder: Recorder):
     from gradius import Gradius
 
-    http = httpx.Client(transport=httpx.MockTransport(recorder))
-    c = Gradius(api_key=TEST_KEY, http_client=http)
-    yield c
-    http.close()
-
-
-@pytest.fixture
-def make_async_client(recorder):
-    from gradius import AsyncGradius
-
-    def factory(**kwargs: Any) -> AsyncGradius:
-        http = httpx.AsyncClient(transport=httpx.MockTransport(recorder))
-        return AsyncGradius(api_key=TEST_KEY, http_client=http, **kwargs)
+    def factory(**kwargs: Any) -> Gradius:
+        return Gradius(
+            api_key=TEST_KEY,
+            session=recorder.make_session(),  # type: ignore[arg-type]
+            **kwargs,
+        )
 
     return factory
