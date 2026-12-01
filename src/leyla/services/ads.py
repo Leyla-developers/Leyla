@@ -1,42 +1,43 @@
-"""Реклама Gradius: фоновое обновление баннера и кэш для синхронного ``message()``.
-
-Бот запрашивает баннер у utility-endpoint'а Gradius API и держит его в кэше;
-``leyla.tools.ui`` читает кэш при сборке каждого сообщения. Нет токена,
-нет сети или no-ad — сообщениях просто без рекламного блока.
-"""
-
 from __future__ import annotations
 
 import asyncio
 import logging
+from contextvars import ContextVar
 from dataclasses import dataclass
 from os import environ
 from typing import Any
 
-from gradius import Gradius
+from gradius import AdResponse, AuthenticationError, Gradius, GradiusError
 
 log = logging.getLogger(__name__)
 
-#: Как часто обновляется баннер (секунды).
 REFRESH_SECONDS = 600
+COMMAND_TIMEOUT = 1.5
+REQUEST_LIMIT = 500
 
 
 @dataclass(frozen=True)
 class Banner:
-    """Текущий рекламный блок: текст и кнопка-переход (если реклама их вернула)."""
-
     content: str
     cta_text: str | None = None
     cta_link: str | None = None
 
+    @classmethod
+    def from_response(cls, response: AdResponse) -> Banner | None:
+        if not response.have_ads or not isinstance(response.content, str):
+            return None
+        return cls(content=response.content, cta_text=response.cta_text, cta_link=response.cta_link)
+
+
+class _Unset:
+    pass
+
+
+_UNSET = _Unset()
+_command_banner: ContextVar[Banner | _Unset | None] = ContextVar("command_banner", default=_UNSET)
+
 
 class Ads:
-    """Кэш рекламного баннера Gradius.
-
-    ``banner`` — синхронное свойство для ``message()``; обновление — фоновой
-    задачей ``start()``. Один общий баннер на все сообщения бота.
-    """
-
     def __init__(self, bot: Any) -> None:
         self._bot = bot
         self._client: Gradius | None = None
@@ -45,7 +46,10 @@ class Ads:
 
     @property
     def banner(self) -> Banner | None:
-        return self._banner
+        current = _command_banner.get()
+        if isinstance(current, _Unset):
+            return self._banner
+        return current
 
     def start(self) -> None:
         token = environ.get("GRADIUS_TOKEN")
@@ -62,6 +66,27 @@ class Ads:
         if self._client is not None:
             await self._client.aclose()
 
+    async def prepare_command(self, *, chat_id: int, user_id: int, request: str, tool: str) -> None:
+        if self._client is None:
+            return
+
+        try:
+            response = await self._client.utility.get_ad(
+                chat_id=str(chat_id),
+                user_id=str(user_id),
+                user_text_request=request[:REQUEST_LIMIT] or None,
+                user_metadata={"platform": "discord", "tool": tool},
+                timeout=COMMAND_TIMEOUT,
+            )
+        except AuthenticationError:
+            log.error("Gradius: неверный GRADIUS_TOKEN")
+            return
+        except GradiusError as exc:
+            log.warning("Gradius недоступен для команды %s: %s", tool, exc)
+            return
+
+        _command_banner.set(Banner.from_response(response))
+
     async def _loop(self) -> None:
         while True:
             try:
@@ -77,12 +102,4 @@ class Ads:
         user = self._bot.user
         user_id = str(user.id) if user is not None else "leyla"
         response = await self._client.utility.get_ad(chat_id="leyla", user_id=user_id)
-
-        if response and isinstance(response.content, str):
-            self._banner = Banner(
-                content=response.content,
-                cta_text=response.cta_text,
-                cta_link=response.cta_link,
-            )
-        else:
-            self._banner = None
+        self._banner = Banner.from_response(response)

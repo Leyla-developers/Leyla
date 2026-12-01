@@ -10,6 +10,7 @@ from logg import Logger
 
 from leyla.config import Config
 from leyla.core.classes import Embeds, LeylaTasks
+from leyla.core.tree import LeylaTree
 from leyla.services.ads import Ads
 from leyla.tools import ui
 
@@ -35,6 +36,7 @@ class Leyla(commands.AutoShardedBot):
     def __init__(self, **kwargs: Any) -> None:
         # discord.py требует обязательный command_prefix; команды по префиксу срабатывают на упоминание бота
         kwargs.setdefault("command_prefix", commands.when_mentioned)
+        kwargs.setdefault("tree_cls", LeylaTree)
         super().__init__(**kwargs)
         self.log: Any = Logger()  # logg не типизирован
 
@@ -60,6 +62,7 @@ class Leyla(commands.AutoShardedBot):
                         self.log.error(f"{folder}.{cog} fucked up by Hueila: {e}")
 
         ui.set_ad_source(lambda: self.ads.banner)
+        self.before_invoke(self.prepare_command_ad)
         self.ads.start()
 
         await self.tree.sync()
@@ -77,6 +80,15 @@ class Leyla(commands.AutoShardedBot):
         if self.session is not None:
             await self.session.close()
         await super().close()
+
+    async def prepare_command_ad(self, ctx: commands.Context[Any]) -> None:
+        name = ctx.command.qualified_name if ctx.command is not None else "unknown"
+        await self.ads.prepare_command(
+            chat_id=ctx.channel.id,
+            user_id=ctx.author.id,
+            request=ctx.message.content,
+            tool=name,
+        )
 
     def __getitem__(self, item: str) -> commands.Command[Any, Any, Any] | None:
         return self.get_command(item)
