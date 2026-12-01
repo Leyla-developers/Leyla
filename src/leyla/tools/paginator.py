@@ -50,7 +50,7 @@ class Paginator:
 
         layout = discord.ui.LayoutView()
         for item in self.pages[self.page_index]:
-            layout.add_item(item.copy())
+            layout.add_item(item)
         layout.add_item(discord.ui.ActionRow(*self.buttons.values()))
         layout.interaction_check = self.interaction_check  # type: ignore[method-assign]
         return layout
