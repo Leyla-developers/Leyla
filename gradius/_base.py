@@ -168,13 +168,11 @@ def build_utility(
         payload["user_text_request"] = user_text_request
     if model_text_answer is not None:
         payload["model_text_answer"] = model_text_answer
-    metadata = _metadata(user_metadata)
-    if metadata:
-        payload["user_metadata"] = metadata
+    payload["user_metadata"] = _metadata(user_metadata)
     return RequestSpec(
         path=UTILITY_PATH,
         params=_base_params(chat_id, user_id),
-        json=payload or None,
+        json=payload,
         parse=AdResponse.from_json,
         timeout=timeout,
     )
