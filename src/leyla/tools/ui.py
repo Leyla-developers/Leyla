@@ -230,7 +230,8 @@ def message(
 
     banner = _ad_banner() if advertise and ADVERTISE else None
     if banner is not None:
-        parts.append(separator(visible=False))
+        if parts:
+            parts.append(separator())
         parts.append(text_display(banner.content))
 
     if not parts and view is None:
