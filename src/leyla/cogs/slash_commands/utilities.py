@@ -129,97 +129,94 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
     )
     @app_commands.describe(guild="ID или название сервера (по умолчанию — текущий)")
     async def guild(self, inter: discord.Interaction[Any], guild: str | None = None) -> None:
-        # В discord.py нет типа параметра Guild для слэш-команд — ищем сервер сами
-        if guild is None:
-            if inter.guild is None:
-                return
-            target = inter.guild
+        await inter.response.defer()
+
+        query = guild if guild is not None else (str(inter.guild_id) if inter.guild_id is not None else None)
+        if query is None:
+            return
+
+        bot = cast("Leyla", inter.client)
+        target: discord.Guild | None = None
+
+        if query.isdigit():
+            try:
+                target = await bot.fetch_guild(int(query), with_counts=True)
+            except discord.NotFound:
+                target = None
         else:
-            query = guild
-            target = inter.client.get_guild(int(query)) if query.isdigit() else discord.utils.get(inter.client.guilds, name=query)
+            target = discord.utils.get(bot.guilds, name=query)
 
-            if target is None:
-                raise commands.GuildNotFound(query)
+        if target is None:
+            raise commands.GuildNotFound(query)
 
-        channel_ids = sorted(list(i.id for i in target.channels if not isinstance(i, discord.CategoryChannel)))
-        role_ids = sorted(list(i.id for i in target.roles if i.id != target.default_role.id and not i.is_integration()))
-        member_ids = sorted(list(i.id for i in target.members if not i.bot))
-        join_dates = sorted(
-            member.joined_at
-            for member in target.members
-            if member.id != target.owner_id and isinstance(member.joined_at, datetime)
+        channels = sorted(
+            (channel for channel in await target.fetch_channels() if not isinstance(channel, discord.CategoryChannel)),
+            key=lambda channel: channel.id,
         )
-        last_joined = list(i.mention + ' | ' + f'<t:{round(i.joined_at.timestamp())}:R>' for i in target.members if i.joined_at is not None and i.joined_at == join_dates[-1])
-        first_joined = list(i.mention + ' | ' + f'<t:{round(i.joined_at.timestamp())}:R>' for i in target.members if i.joined_at is not None and i.joined_at == join_dates[0])  # Колбаски ^--------------^
+        all_roles = await target.fetch_roles()
+        roles = sorted(
+            (role for role in all_roles if role.id != target.id and not role.is_integration()),
+            key=lambda role: role.id,
+        )
 
         members = (
-            f'Ботов: **{len(list(i.id for i in target.members if i.bot))}**',
-            f'Участников (не считая ботов): **{len(list(i.id for i in target.members if not i.bot))}**',
-            f'Участников <:leyla_online:980318029764251679> (считая ботов): **{len([i for i in target.members if i.status == discord.Status.online])}**',
-            f'Участников <:leyla_dnd:980318029860704317>: **{len([i for i in target.members if i.status == discord.Status.dnd])}**',
-            f'Участников <:leyla_idle:980318419859685457>: **{len([i for i in target.members if i.status == discord.Status.idle])}**',
-            f'Участников <:leyla_offline:980318029877502003>: **{len([i for i in target.members if i.status == discord.Status.offline])}**',
+            f'Участников (примерно, с ботами): **{target.approximate_member_count or 0}**',
+            f'В сети (примерно): **{target.approximate_presence_count or 0}**',
         )
-        # айдишники взяты из собственных списков гильдии — каналы/роли/участники точно есть в кэше
-        oldest_channel = cast("discord.abc.GuildChannel", target.get_channel(channel_ids[0]))
-        newest_channel = cast("discord.abc.GuildChannel", target.get_channel(channel_ids[-1]))
-        oldest_role = cast("discord.Role", target.get_role(role_ids[0]))
-        newest_role = cast("discord.Role", target.get_role(role_ids[-1]))
-        oldest_member = cast("discord.Member", target.get_member(member_ids[0]))
-        newest_member = cast("discord.Member", target.get_member(member_ids[-1]))
-        dates = (
+
+        dates = [
             f'Дата создания сервера: <t:{round(target.created_at.timestamp())}:R>',
-            f'Самый старый канал: {oldest_channel.mention} | <t:{round(oldest_channel.created_at.timestamp())}:R>',
-            f'Самый молодой канал: {newest_channel.mention} | <t:{round(newest_channel.created_at.timestamp())}:R>',
-            f'Самая старая роль: {oldest_role.mention} | <t:{round(oldest_role.created_at.timestamp())}:R>',
-            f'Самая молодая роль: {newest_role.mention} | <t:{round(newest_role.created_at.timestamp())}:R>',
-            f'Самый старый участник: {oldest_member.mention} | <t:{round(oldest_member.created_at.timestamp())}:R>',
-            f'Самый молодой участник: {newest_member.mention} | <t:{round(newest_member.created_at.timestamp())}:R>',
-            f'Первый зашедший участник: {"".join(first_joined)}',
-            f'Последний зашедший участник: {"".join(last_joined)}'
-        )
+        ]
+        if channels:
+            dates.append(
+                f'Самый старый канал: {channels[0].mention} | <t:{round(channels[0].created_at.timestamp())}:R>'
+            )
+            dates.append(
+                f'Самый молодой канал: {channels[-1].mention} | <t:{round(channels[-1].created_at.timestamp())}:R>'
+            )
+        if roles:
+            dates.append(f'Самая старая роль: {roles[0].mention} | <t:{round(roles[0].created_at.timestamp())}:R>')
+            dates.append(f'Самая молодая роль: {roles[-1].mention} | <t:{round(roles[-1].created_at.timestamp())}:R>')
+
         boosts = (
             f'Включен ли прогресс бустов: **{"Да" if target.premium_progress_bar_enabled else "Нет"}**',
-            f'Бустеров: **{len(target.premium_subscribers)}**',
+            f'Бустеров: **{target.premium_subscription_count}**',
             f'Уровень буста: **{target.premium_tier}**'
         )
-        channels = (
-            f'Всего каналов: **{len(target.channels)}**',
-            f'Голосовых: **{len(target.voice_channels)}**',
-            f'Текстовых: **{len(target.text_channels)}**',
-            f'Веток: **{len(target.threads)}**',
+
+        voice = [channel for channel in channels if isinstance(channel, (discord.VoiceChannel, discord.StageChannel))]
+        text = [channel for channel in channels if isinstance(channel, discord.TextChannel)]
+        channels_info = (
+            f'Всего каналов: **{len(channels)}**',
+            f'Голосовых: **{len(voice)}**',
+            f'Текстовых: **{len(text)}**',
             f'Канал правил: {target.rules_channel.mention if target.rules_channel else "Отсутствует"}',
-            f'Системный канал (чат, куда приходят о том, что кто-то зашёл, бустах и пр.): {target.system_channel.mention if target.system_channel else "Отсутствует"}',
+            f'Системный канал (чат, куда приходят уведомления о том, что кто-то зашёл, бустах и пр.): '
+            f'{target.system_channel.mention if target.system_channel else "Отсутствует"}',
         )
-        owner = cast("discord.Member", target.owner)
+
+        booster_role = next((role for role in all_roles if role.is_premium_subscriber()), None)
+        roles_info = (
+            f'Количество ролей: **{len(all_roles)}**',
+            f'Роль бустеров: {booster_role.mention if booster_role is not None else "На сервере нет роли бустеров"}',
+        )
+
         other = (
-            f'Стикеров: **{len(target.stickers)}**',
             f'Эмодзи: **{len(target.emojis)}**',
             'Сплэш: Отсутствует' if not target.splash else f'Сплэш: [ссылка здесь]({target.splash})',
-            f'Владелец: {owner.name}',
-            f'Максимальное количество участников: **{target.max_members}**',
+            f'Владелец: <@{target.owner_id}>',
+            f'Максимальное количество участников: **{target.max_members or "неизвестно"}**',
             f'Айди шарда: **{target.shard_id}**',
-        )
-        your_role = (
-            inter.user.top_role.mention
-            if isinstance(inter.user, discord.Member) and inter.user in target.members
-            else "Вам нет на этом сервере("
-        )
-        roles = (
-            f'Количество ролей: **{len(target.roles)}**',
-            f'Ваша высшая роль: {your_role}',
-            f'Роль бустеров: {target.premium_subscriber_role.mention if target.premium_subscriber_role is not None else "На сервере нет роли бустеров"}',
         )
 
         fields = [
             {'name': '> Участники', 'value': '\n'.join(members)},
             {'name': '> Даты', 'value': '\n'.join(dates)},
             {'name': '> Бусты', 'value': '\n'.join(boosts)},
-            {'name': '> Каналы', 'value': '\n'.join(channels)},
-            {'name': '> Роли', 'value': '\n'.join(roles)},
+            {'name': '> Каналы', 'value': '\n'.join(channels_info)},
+            {'name': '> Роли', 'value': '\n'.join(roles_info)},
             {'name': '> Прочее', 'value': '\n'.join(other)},
         ]
-        bot = cast("Leyla", inter.client)
         embed = await bot.embeds.simple(
             title=f'Информация о {target.name}',
             description='У сервера нет описания :(' if not target.description else target.description,
