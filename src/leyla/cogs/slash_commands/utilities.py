@@ -18,6 +18,7 @@ import wikipedia
 from bs4 import BeautifulSoup, Tag
 from discord import SelectOption, app_commands
 from discord.ext import commands
+from discord.utils import snowflake_time
 from google.translator import GoogleTranslator
 from humanize import naturaldelta
 
@@ -149,9 +150,10 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
         if target is None:
             raise commands.GuildNotFound(query)
 
-        channels = sorted(
-            (channel for channel in await target.fetch_channels() if not isinstance(channel, discord.CategoryChannel)),
-            key=lambda channel: channel.id,
+        channel_entries = sorted(
+            (int(payload["id"]), payload.get("type"))
+            for payload in await bot.http.get_all_guild_channels(target.id)
+            if payload.get("type") != discord.ChannelType.category.value
         )
         all_roles = await target.fetch_roles()
         roles = sorted(
@@ -167,13 +169,11 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
         dates = [
             f'Дата создания сервера: <t:{round(target.created_at.timestamp())}:R>',
         ]
-        if channels:
-            dates.append(
-                f'Самый старый канал: {channels[0].mention} | <t:{round(channels[0].created_at.timestamp())}:R>'
-            )
-            dates.append(
-                f'Самый молодой канал: {channels[-1].mention} | <t:{round(channels[-1].created_at.timestamp())}:R>'
-            )
+        if channel_entries:
+            oldest_id = channel_entries[0][0]
+            newest_id = channel_entries[-1][0]
+            dates.append(f'Самый старый канал: <#{oldest_id}> | <t:{round(snowflake_time(oldest_id).timestamp())}:R>')
+            dates.append(f'Самый молодой канал: <#{newest_id}> | <t:{round(snowflake_time(newest_id).timestamp())}:R>')
         if roles:
             dates.append(f'Самая старая роль: {roles[0].mention} | <t:{round(roles[0].created_at.timestamp())}:R>')
             dates.append(f'Самая молодая роль: {roles[-1].mention} | <t:{round(roles[-1].created_at.timestamp())}:R>')
@@ -184,12 +184,14 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
             f'Уровень буста: **{target.premium_tier}**'
         )
 
-        voice = [channel for channel in channels if isinstance(channel, (discord.VoiceChannel, discord.StageChannel))]
-        text = [channel for channel in channels if isinstance(channel, discord.TextChannel)]
+        voice_types = {discord.ChannelType.voice.value, discord.ChannelType.stage_voice.value}
+        text_types = {discord.ChannelType.text.value, discord.ChannelType.news.value}
+        voice = sum(1 for _, ctype in channel_entries if ctype in voice_types)
+        text = sum(1 for _, ctype in channel_entries if ctype in text_types)
         channels_info = (
-            f'Всего каналов: **{len(channels)}**',
-            f'Голосовых: **{len(voice)}**',
-            f'Текстовых: **{len(text)}**',
+            f'Всего каналов: **{len(channel_entries)}**',
+            f'Голосовых: **{voice}**',
+            f'Текстовых: **{text}**',
             f'Канал правил: {target.rules_channel.mention if target.rules_channel else "Отсутствует"}',
             f'Системный канал (чат, куда приходят уведомления о том, что кто-то зашёл, бустах и пр.): '
             f'{target.system_channel.mention if target.system_channel else "Отсутствует"}',
