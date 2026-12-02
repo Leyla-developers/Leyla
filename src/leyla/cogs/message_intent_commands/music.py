@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING, Any, cast
 
 import discord
 import humanize
-import lavalink
 from discord import SelectOption, app_commands
 from discord.ext import commands
 from discord.types.voice import GuildVoiceState, VoiceServerUpdate
 
+import lavalink
 from leyla.tools.exceptions import CustomError
 from leyla.tools.interactions import send
 from leyla.tools.ui import message as ui_message
@@ -28,13 +28,12 @@ class LavalinkVoiceClient(discord.VoiceProtocol):
         self.client = client
         self.channel = channel
 
-        # lavalink не типизирован — работаем через Any-границу
         client_any: Any = client
         if hasattr(client_any, "lavalink"):
             self.lavalink: Any = client_any.lavalink
         else:
             user = client.user
-            # user всегда определён к моменту подключения голоса; 0 — недостижимая ветка
+
             lavalink_client: Any = lavalink.Client(user.id if user is not None else 0)
             client_any.lavalink = lavalink_client
             lavalink_client.add_node(
@@ -65,9 +64,7 @@ class LavalinkVoiceClient(discord.VoiceProtocol):
     ) -> None:
         channel = cast("discord.VoiceChannel | discord.StageChannel", self.channel)
         self.lavalink.player_manager.create(channel.guild.id)
-        await channel.guild.change_voice_state(
-            channel=channel, self_mute=self_mute, self_deaf=self_deaf
-        )
+        await channel.guild.change_voice_state(channel=channel, self_mute=self_mute, self_deaf=self_deaf)
 
     async def disconnect(self, *, force: bool = False) -> None:
         guild = cast("discord.VoiceChannel | discord.StageChannel", self.channel).guild
@@ -89,9 +86,7 @@ class MusicButtons(discord.ui.View):
         self.dj = dj
 
     @discord.ui.button(emoji="⏸️")
-    async def music_pause(
-        self, inter: discord.Interaction[Any], button: discord.ui.Button[Any]
-    ) -> None:
+    async def music_pause(self, inter: discord.Interaction[Any], button: discord.ui.Button[Any]) -> None:
         if self.player.paused:
             description = "Пауза была убрана. Приятного прослушивания!"
             await self.player.set_pause(False)
@@ -108,9 +103,7 @@ class MusicButtons(discord.ui.View):
         await send(inter, view=embed, ephemeral=True)
 
     @discord.ui.button(emoji="⏹️")
-    async def music_stop(
-        self, inter: discord.Interaction[Any], button: discord.ui.Button[Any]
-    ) -> None:
+    async def music_stop(self, inter: discord.Interaction[Any], button: discord.ui.Button[Any]) -> None:
         if self.player.is_playing:
             self.player.queue.clear()
             await self.player.stop()
@@ -131,9 +124,7 @@ class MusicButtons(discord.ui.View):
         await send(inter, view=embed, ephemeral=True)
 
     @discord.ui.button(emoji="🔁")
-    async def music_repeat(
-        self, inter: discord.Interaction[Any], button: discord.ui.Button[Any]
-    ) -> None:
+    async def music_repeat(self, inter: discord.Interaction[Any], button: discord.ui.Button[Any]) -> None:
         if inter.user.id == self.dj.id:
             if not self.player.repeat:
                 self.player.set_repeat(True)
@@ -154,9 +145,7 @@ class MusicButtons(discord.ui.View):
             await send(inter, "Не вы заказывали музыку!", ephemeral=True)
 
     @discord.ui.button(emoji="🔊")
-    async def music_volume(
-        self, inter: discord.Interaction[Any], button: discord.ui.Button[Any]
-    ) -> None:
+    async def music_volume(self, inter: discord.Interaction[Any], button: discord.ui.Button[Any]) -> None:
         view = ForDropdownCallbackViews(inter.user, inter.client)
 
         bot = cast("Leyla", inter.client)
@@ -172,9 +161,7 @@ class MusicButtons(discord.ui.View):
         await send(inter, view=embed, ephemeral=True)
 
     @discord.ui.button(emoji="🔀")
-    async def music_shuffle(
-        self, inter: discord.Interaction[Any], button: discord.ui.Button[Any]
-    ) -> None:
+    async def music_shuffle(self, inter: discord.Interaction[Any], button: discord.ui.Button[Any]) -> None:
         if len(self.player.queue) <= 1:
             description = "Слишком мало песен в плейлисте."
         else:
@@ -194,9 +181,7 @@ class MusicButtons(discord.ui.View):
         await send(inter, view=embed, ephemeral=True)
 
     @discord.ui.button(emoji="➡️")
-    async def music_skip(
-        self, inter: discord.Interaction[Any], button: discord.ui.Button[Any]
-    ) -> None:
+    async def music_skip(self, inter: discord.Interaction[Any], button: discord.ui.Button[Any]) -> None:
         bot = cast("Leyla", inter.client)
         embed = await bot.embeds.simple(
             title="Плеер",
@@ -251,10 +236,7 @@ class Dropdown(discord.ui.Select[Any]):
             track = next(
                 i
                 for i in results["tracks"]
-                if self.values[0]
-                == "{author} - {title}".format(
-                    author=i["info"]["author"], title=i["info"]["title"]
-                )
+                if self.values[0] == "{author} - {title}".format(author=i["info"]["author"], title=i["info"]["title"])
             )
             player.add(requester=interaction.user.id, track=track)
 
@@ -286,15 +268,9 @@ class VolumeDropdown(discord.ui.Select[Any]):
         self.bot = bot
         self.dj = dj
         options = [
-            SelectOption(
-                label="Низко", description="Установить громкость звука на 100"
-            ),
-            SelectOption(
-                label="Средне", description="Установить громкость звука на 300"
-            ),
-            SelectOption(
-                label="Высоко", description="Установить громкость звука на 600"
-            ),
+            SelectOption(label="Низко", description="Установить громкость звука на 100"),
+            SelectOption(label="Средне", description="Установить громкость звука на 300"),
+            SelectOption(label="Высоко", description="Установить громкость звука на 600"),
         ]
 
         super().__init__(
@@ -343,11 +319,7 @@ class Views(discord.ui.View):
     ) -> None:
         super().__init__()
         self.add_item(Dropdown(query, bot, dj, options))
-        self.add_item(
-            discord.ui.Button(
-                label="Я передумал(-а)", custom_id="off", style=discord.ButtonStyle.red
-            )
-        )
+        self.add_item(discord.ui.Button(label="Я передумал(-а)", custom_id="off", style=discord.ButtonStyle.red))
 
 
 class ForDropdownCallbackViews(discord.ui.View):
@@ -356,9 +328,7 @@ class ForDropdownCallbackViews(discord.ui.View):
         self.add_item(VolumeDropdown(dj, bot))
 
 
-class Music(
-    commands.Cog, name="музыка", description="Всякие команды по музыке и... И всё."
-):
+class Music(commands.Cog, name="музыка", description="Всякие команды по музыке и... И всё."):
     COG_EMOJI = "🎵"
 
     def __init__(self, bot: Any) -> None:
@@ -445,13 +415,10 @@ class Music(
                     await player.stop()
                     await vc.disconnect(force=True)
 
-    @app_commands.command(
-        name="play", description="Спою... Точнее, включу песню, которую вы попросите :р"
-    )
+    @app_commands.command(name="play", description="Спою... Точнее, включу песню, которую вы попросите :р")
     @app_commands.describe(query="Название песни или ссылка")
     @app_commands.guild_only()
     async def music_play(self, inter: discord.Interaction[Any], query: str) -> None:
-        # Поиск трека может занять больше 3 секунд — откладываем ответ
         await inter.response.defer()
         await self.ensure_voice(inter)
 
@@ -500,20 +467,13 @@ class Music(
                     await player.play()
             else:
                 data: list[SelectOption] = []
-                songs_list = [
-                    f"{i['info']['author']} - {i['info']['title']}"
-                    for i in results["tracks"]
-                ]
+                songs_list = [f"{i['info']['author']} - {i['info']['title']}" for i in results["tracks"]]
 
                 for i in list(dict.fromkeys(songs_list)):
-                    data.append(
-                        SelectOption(label=f"{i[:50]}..." if len(i) > 50 else i)
-                    )
+                    data.append(SelectOption(label=f"{i[:50]}..." if len(i) > 50 else i))
 
                 components = Views(query, self.bot, inter.user, data[:25])
-                message = await inter.followup.send(
-                    view=ui_message(view=components), wait=True
-                )
+                message = await inter.followup.send(view=ui_message(view=components), wait=True)
 
                 def check(interaction: discord.Interaction[Any]) -> bool:
                     return _is_off_interaction(interaction, message.id)
@@ -531,15 +491,11 @@ class Music(
 
                     if not player.is_playing and inter.guild.voice_client is not None:
                         await inter.guild.voice_client.disconnect(force=True)
-                    await message.edit(
-                        view=ui_message(f"{inter.user.mention} отказался(-ась) включать трек")
-                    )
+                    await message.edit(view=ui_message(f"{inter.user.mention} отказался(-ась) включать трек"))
                 except asyncio.TimeoutError:
                     with suppress(AttributeError):
                         select = components.children[0]
-                        if not player.is_playing and isinstance(
-                            select, discord.ui.Select
-                        ):
+                        if not player.is_playing and isinstance(select, discord.ui.Select):
                             select.disabled = True
                             select.placeholder = "Время вышло, трек не был выбран."
                             components.remove_item(components.children[-1])
@@ -577,9 +533,7 @@ class Music(
         )
         await send(inter, view=embed)
 
-    @app_commands.command(
-        name="current", description="Показать, какая играет сейчас песня"
-    )
+    @app_commands.command(name="current", description="Показать, какая играет сейчас песня")
     @app_commands.guild_only()
     async def music_current(self, inter: discord.Interaction[Any]) -> None:
         await self.ensure_voice(inter)

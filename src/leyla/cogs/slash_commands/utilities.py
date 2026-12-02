@@ -254,7 +254,6 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
         extra_pages: list[discord.ui.LayoutView] = []
 
         if inter.guild is not None and user in inter.guild.members:
-            # участник точно в кэше — проверка `user in members` уже прошла
             user_to_member = cast("discord.Member", inter.guild.get_member(user.id))
             bool_to_symbol = {True: '+', False: '-'}
 
@@ -266,7 +265,7 @@ class Utilities(commands.Cog, name="слэш-утилиты", description="Вр�
             ))
 
             spotify = [a for a in user_to_member.activities if isinstance(a, discord.Spotify)]
-            # у участников из кэша joined_at всегда заполнен
+
             joined_at = cast("datetime", user_to_member.joined_at)
             second_information = [
                 f"Зашёл(-ла) на сервер: **<t:{round(joined_at.timestamp())}:R> | {(datetime.now(timezone.utc) - joined_at).days} дней**",

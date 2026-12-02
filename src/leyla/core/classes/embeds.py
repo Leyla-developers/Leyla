@@ -28,7 +28,7 @@ class Embeds:
         **kwargs: Any,
     ) -> discord.ui.LayoutView:
         """Собрать сообщение: ``title``/``description``/``url`` — kwargs, как у Embed."""
-        del interaction, author  # исторические параметры, в CV2 не используются
+        del interaction, author
         return ui.message(
             title=kwargs.pop("title", None),
             description=kwargs.pop("description", None),

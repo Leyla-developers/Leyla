@@ -7,12 +7,12 @@ from dataclasses import dataclass
 from os import environ
 from typing import Any
 
-from gradius import AdResponse, AuthenticationError, Gradius, GradiusError
+from gradius import AdResponse, AuthenticationError, Gradius
 
 log = logging.getLogger(__name__)
 
 REFRESH_SECONDS = 600
-COMMAND_TIMEOUT = 1.5
+COMMAND_TIMEOUT = 1.0
 REQUEST_LIMIT = 500
 
 
@@ -57,7 +57,7 @@ class Ads:
             log.info("GRADIUS_TOKEN не задан — реклама отключена")
             return
 
-        self._client = Gradius(token, max_retries=1)
+        self._client = Gradius(token)
         self._task = asyncio.create_task(self._loop(), name="gradius-ads")
 
     async def stop(self) -> None:
@@ -81,8 +81,8 @@ class Ads:
         except AuthenticationError:
             log.error("Gradius: неверный GRADIUS_TOKEN")
             return
-        except GradiusError as exc:
-            log.warning("Gradius недоступен для команды %s: %s", tool, exc)
+        except Exception as exc:
+            log.warning("Gradius недоступен для команды %s: %r", tool, exc)
             return
 
         _command_banner.set(Banner.from_response(response))

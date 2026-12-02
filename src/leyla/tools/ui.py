@@ -185,18 +185,6 @@ def message(
     advertise: bool = True,
     **kwargs: Any,
 ) -> ui.LayoutView:
-    """Собирает сообщение в едином стиле бота и возвращает LayoutView.
-
-    Семантика повторяет эмбеды (title/description/fields/image/thumbnail/footer)
-    плюс позиционные блоки-примитивы. ``color=False`` отключает Container
-    независимо от ``USE_CONTAINER``. Интерактивные компоненты из ``view``
-    (кнопки, селекты) переносятся в сообщение.
-
-    Под любым сообщением добавляется рекламный блок (если есть закэшированный
-    баннер): маленький сепаратор и текст рекламы; без контейнера — ещё и
-    кнопка-переход. ``advertise=False`` отключает рекламу для конкретного
-    вызова (будущая подписка), ``ADVERTISE=False`` — для всего бота.
-    """
     parts: list[_Item] = []
 
     header = f"## [{title}]({url})" if title and url else f"## {title}" if title else None
@@ -232,7 +220,7 @@ def message(
     if banner is not None:
         if parts:
             parts.append(separator())
-        parts.append(text_display(banner.content))
+        parts.append(text_display("-# " + banner.content))
 
     if not parts and view is None:
         raise ValueError("пустое сообщение: не передано ни одного блока")
