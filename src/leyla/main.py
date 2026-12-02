@@ -25,7 +25,7 @@ def build_bot() -> Leyla:
         strip_after_prefix=True,
         case_insensitive=True,
         status=discord.Status.online,
-        intents=discord.Intents.all(),
+        intents=discord.Intents.none(),
         enable_debug_events=True,
         help_command=None,
     )
