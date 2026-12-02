@@ -16,7 +16,7 @@ services:
   lavalink:
     image: ghcr.io/lavalink-devs/lavalink:4
     volumes:
-      - ./lavalink/application.yml:/opt/Lavalink/application.yml:ro,Z
+      - ./config/application.yml:/opt/Lavalink/application.yml:ro,Z
     ports:
       - "127.0.0.1:2333:2333"
     environment:
