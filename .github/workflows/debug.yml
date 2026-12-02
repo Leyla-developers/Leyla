@@ -1,0 +1,65 @@
+name: Debug
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: debug-leyla
+  cancel-in-progress: false
+
+jobs:
+  debug:
+    if: github.repository == 'Leyla-developers/Leyla'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: leyla
+    steps:
+      - name: Setup SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          install -m 600 /dev/null ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Diagnostics
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes "$SSH_USER@$SSH_HOST" bash -s <<'SCRIPT'
+          set -uo pipefail
+
+          echo '== host resolv.conf'
+          cat /etc/resolv.conf
+
+          echo '== ipv6 routes'
+          ip -6 route 2>/dev/null | head -5 || true
+
+          echo '== aardvark processes'
+          ps aux | grep -v grep | grep aardvark || echo 'none running'
+
+          echo '== aardvark/netavark config files'
+          find /run/containers /var/lib/containers/network /etc/containers -name '*aardvark*' -o -name 'netavark*' 2>/dev/null | head -10
+          for f in $(find /run/containers -name '*aardvark*' -type f 2>/dev/null | head -3); do echo "-- $f"; cat "$f"; echo; done
+
+          echo '== container pull test (host dns)'
+          podman pull -q quay.io/libpod/alpine:latest || true
+
+          echo '== container resolv.conf'
+          podman run --rm quay.io/libpod/alpine cat /etc/resolv.conf || true
+
+          echo '== container dns test'
+          podman run --rm quay.io/libpod/alpine getent hosts deb.debian.org || true
+
+          echo '== container net test'
+          podman run --rm quay.io/libpod/alpine ping -c2 -W3 1.1.1.1 || true
+
+          echo '== build dns test (reproduces Containerfile apt)'
+          printf 'FROM quay.io/libpod/alpine\nRUN getent hosts deb.debian.org\n' | podman build - || true
+          SCRIPT
