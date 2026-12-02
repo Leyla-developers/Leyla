@@ -41,7 +41,7 @@ class LavalinkVoiceClient(discord.VoiceProtocol):
                 os.environ.get("LAVA_PORT"),
                 os.environ.get("LAVA_PASS"),
                 "us",
-                "default-node",
+                name="default-node",
             )
 
             self.lavalink = client_any.lavalink
@@ -342,7 +342,7 @@ class Music(commands.Cog, name="музыка", description="Всякие ком�
                 os.environ.get("LAVA_PORT"),
                 os.environ.get("LAVA_PASS"),
                 "us",
-                "default-node",
+                name="default-node",
             )
             cast("Any", lavalink.add_event_hook)(self.track_hook)
 

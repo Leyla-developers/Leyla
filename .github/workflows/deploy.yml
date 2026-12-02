@@ -44,23 +44,22 @@ jobs:
             env DEPLOY_PATH="$DEPLOY_PATH" DEPLOY_REF="$DEPLOY_REF" bash -s <<'SCRIPT'
           set -euo pipefail
 
+          if [ ! -d "$DEPLOY_PATH/.git" ]; then
+            echo "bootstrap: cloning Leyla into $DEPLOY_PATH"
+            mkdir -p "$(dirname "$DEPLOY_PATH")"
+            git clone https://github.com/Leyla-developers/Leyla "$DEPLOY_PATH"
+          fi
+
           cd "$DEPLOY_PATH"
+
+          if [ ! -f .env ]; then
+            echo "FATAL: $DEPLOY_PATH/.env отсутствует: cp .env.example .env и заполните TOKEN, GRADIUS_TOKEN, LAVA_PASS" >&2
+            exit 1
+          fi
+
           git fetch origin
           git reset --hard "origin/$DEPLOY_REF"
 
-          podman-compose build bot
-          podman-compose up -d --force-recreate --no-deps bot
-
-          for _ in $(seq 1 30); do
-            [ "$(podman inspect -f '{{.State.Status}}' leyla-bot)" = running ] || break
-            if podman logs leyla-bot 2>&1 | grep -q 'has connected to Gateway'; then
-              echo 'deploy ok: bot connected to Gateway'
-              exit 0
-            fi
-            sleep 2
-          done
-
-          echo 'deploy failed: bot did not connect to Gateway within 60s' >&2
-          podman logs --tail 30 leyla-bot >&2 || true
-          exit 1
+          export PATH="/usr/local/bin:$PATH"
+          just deploy
           SCRIPT

@@ -14,7 +14,7 @@ services:
       retries: 12
 
   lavalink:
-    image: ghcr.io/lavalink-devs/lavalink:4
+    image: ghcr.io/lavalink-devs/lavalink:3.7.12
     volumes:
       - ./config/application.yml:/opt/Lavalink/application.yml:ro,Z
     ports:

@@ -1,6 +1,7 @@
 .git
 .venv
 __pycache__
+justfile
 *.pyc
 .env
 dist
@@ -8,6 +9,7 @@ compose.yaml
 .github
 noxfile.py
 resized_image.png
+ship_img.png
 runtime.txt
 config.ini
 AGENTS.md

@@ -64,6 +64,7 @@ class Leyla(commands.AutoShardedBot):
         ui.set_ad_source(lambda: self.ads.banner)
         self.before_invoke(self.prepare_command_ad)
         self.ads.start()
+        self.checks.start()
 
         await self.tree.sync()
 
@@ -76,6 +77,7 @@ class Leyla(commands.AutoShardedBot):
         return self.session
 
     async def close(self) -> None:
+        await self.checks.stop()
         await self.ads.stop()
         if self.session is not None:
             await self.session.close()
@@ -101,5 +103,4 @@ class Leyla(commands.AutoShardedBot):
         payload = discord.utils._from_json(data)  # pyright: ignore[reportPrivateUsage]
         self.dispatch("socket_response", payload)
 
-    async def on_ready(self) -> None:
-        await self.checks.start_tasks()
+
