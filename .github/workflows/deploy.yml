@@ -2,7 +2,7 @@ name: Deploy
 
 on:
   push:
-    branches: [discord-py-migration]
+    branches: [master]
   workflow_dispatch:
 
 permissions:
