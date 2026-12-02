@@ -1,0 +1,20 @@
+server:
+  port: 2333
+  password: ${LAVALINK_SERVER_PASSWORD:youshallnotpass}
+
+lavalink:
+  plugins: []
+  server:
+    sources:
+      youtube: true
+      bandcamp: true
+      soundcloud: true
+      twitch: true
+      vimeo: true
+      http: true
+      local: false
+
+logging:
+  level:
+    root: INFO
+    lavalink: INFO
