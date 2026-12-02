@@ -9,6 +9,7 @@ ship_img.png
 resized_image.png
 runtime.txt
 target
+.venv
 data
-services/database.py
 mypy.ini
+dist

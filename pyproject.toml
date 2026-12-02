@@ -1,3 +1,78 @@
-[[tool.mypy.overrides]]
-module = "*"
-ignore_missing_imports = true
+[project]
+name = "leyla"
+version = "1.0.0"
+description = "Multifunctional bot for Discord"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10,<3.11"
+dependencies = [
+    "aiohttp",
+    "discord.py>=2.4",
+    "motor",
+    "dnspython",
+    "emoji",
+    "textwrap3",
+    "easy-pil",
+    "bs4",
+    "PyNaCl",
+    "SmallGoogleTranslator",
+    "python-dotenv",
+    "genshin",
+    "psutil",
+    "wikipedia",
+    "redis>=4.2.0rc1",
+    "flask[async]",
+    "lavalink",
+    "logg",
+    "humanize>=4.16.0",
+]
+
+[project.scripts]
+leyla = "leyla.main:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "basedpyright>=1.40.2",
+    "nox>=2026.10.20",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.uv.sources]
+lavalink = { git = "https://github.com/Leyla-developers/Lavalink.py.git" }
+logg = { git = "https://github.com/MagM1go/logg.git" }
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+# RUF001-003: кириллица в строках/доках легитимна (русский текст бота);
+# E701: однострочные `if x: return` — стиль проекта
+ignore = ["RUF001", "RUF002", "RUF003", "E701"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/leyla/tools/__init__.py" = ["F403", "F401"]  # реэкспорты пакета
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/leyla"]
+
+[tool.basedpyright]
+typeCheckingMode = "strict"
+extraPaths = ["."]
+pythonVersion = "3.10"
+venvPath = "."
+venv = ".venv"
+reportMissingTypeStubs = false
+exclude = [
+    "src/leyla/cogs/slash_commands/test_music.py",
+    "tests",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

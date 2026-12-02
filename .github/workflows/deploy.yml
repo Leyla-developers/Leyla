@@ -1,0 +1,66 @@
+name: Deploy
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-leyla
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'Leyla-developers/Leyla'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: leyla
+    steps:
+      - name: Setup SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          if [ -z "${SSH_PRIVATE_KEY:-}" ] || [ -z "${SSH_KNOWN_HOSTS:-}" ]; then
+            echo '::error::environment "leyla" is missing SSH_PRIVATE_KEY or SSH_KNOWN_HOSTS'
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          install -m 600 /dev/null ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Deploy
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          DEPLOY_REF: ${{ github.ref_name }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes "$SSH_USER@$SSH_HOST" \
+            env DEPLOY_PATH="$DEPLOY_PATH" DEPLOY_REF="$DEPLOY_REF" bash -s <<'SCRIPT'
+          set -euo pipefail
+
+          cd "$DEPLOY_PATH"
+          git fetch origin
+          git reset --hard "origin/$DEPLOY_REF"
+
+          podman-compose build bot
+          podman-compose up -d --force-recreate --no-deps bot
+
+          for _ in $(seq 1 30); do
+            [ "$(podman inspect -f '{{.State.Status}}' leyla-bot)" = running ] || break
+            if podman logs leyla-bot 2>&1 | grep -q 'has connected to Gateway'; then
+              echo 'deploy ok: bot connected to Gateway'
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo 'deploy failed: bot did not connect to Gateway within 60s' >&2
+          podman logs --tail 30 leyla-bot >&2 || true
+          exit 1
+          SCRIPT

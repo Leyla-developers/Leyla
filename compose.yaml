@@ -1,0 +1,46 @@
+services:
+  mongo:
+    image: docker.io/library/mongo:7
+    container_name: leyla-mongo
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - leyla-mongo-data:/data/db
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  lavalink:
+    image: ghcr.io/lavalink-devs/lavalink:4
+    volumes:
+      - ./config/application.yml:/opt/Lavalink/application.yml:ro,Z
+    ports:
+      - "127.0.0.1:2333:2333"
+    environment:
+      LAVALINK_SERVER_PASSWORD: ${LAVA_PASS:-youshallnotpass}
+    restart: unless-stopped
+
+  bot:
+    build: .
+    container_name: leyla-bot
+    env_file: .env
+    environment:
+      # внутри compose-сети хосты — имена сервисов (перекрывает .env)
+      DB: mongodb://mongo:27017
+      LAVA_PASS: ${LAVA_PASS:-youshallnotpass}
+      LAVA_HOST: lavalink
+      LAVA_PORT: "2333"
+    volumes:
+      - ./data:/app/data:ro,Z
+    depends_on:
+      mongo:
+        condition: service_healthy
+      lavalink:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  leyla-mongo-data:
