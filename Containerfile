@@ -15,7 +15,6 @@ COPY README.md LICENSE ./
 COPY src ./src
 COPY gradius ./gradius
 COPY data ./data
-COPY ship_img.png ./
 RUN uv sync --frozen --no-dev
 
 CMD ["uv", "run", "--no-dev", "leyla"]
